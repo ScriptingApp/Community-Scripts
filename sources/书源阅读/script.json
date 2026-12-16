@@ -1,0 +1,26 @@
+{
+  "description" : "A modular MVP script for book-source-based reading, with source management, search, reading, and widget support.",
+  "color" : "#E47A44",
+  "remoteResource" : null,
+  "icon" : "books.vertical.fill",
+  "entry" : "index.tsx",
+  "iconImage" : "",
+  "contributors" : [
+
+  ],
+  "author" : null,
+  "localizedNames" : {
+    "zh" : "书源阅读",
+    "en" : "Book Source Reader"
+  },
+  "localizedDescriptions" : {
+    "en" : "A modular MVP for source-based reading with source management, search, reading, and a widget.",
+    "zh" : "一个可扩展的书源阅读脚本 MVP，支持书源管理、搜索、阅读和最近阅读小组件。"
+  },
+  "version" : "0.1.0",
+  "intentInputTypes" : [
+
+  ],
+  "name" : "书源阅读",
+  "runInApp" : false
+}

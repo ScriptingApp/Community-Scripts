@@ -1,0 +1,18 @@
+{
+  "remoteResource" : null,
+  "localizedDescriptions" : null,
+  "name" : "写作助手",
+  "runInApp" : false,
+  "version" : "1.0.0",
+  "color" : "rgba(28, 140, 255,1)",
+  "description" : null,
+  "intentInputTypes" : [
+
+  ],
+  "author" : null,
+  "icon" : "wand.and.sparkles",
+  "contributors" : [
+
+  ],
+  "localizedNames" : null
+}

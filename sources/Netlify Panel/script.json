@@ -1,0 +1,43 @@
+{
+  "contributors" : [
+
+  ],
+  "intentInputTypes" : [
+
+  ],
+  "iconImage" : "",
+  "runInApp" : false,
+  "remoteResource" : null,
+  "icon" : "bolt.fill",
+  "author" : {
+    "email" : null,
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "name" : "001"
+  },
+  "localizedNames" : {
+    "it" : "",
+    "en" : "",
+    "ru" : "",
+    "es" : "",
+    "fr" : "",
+    "de" : "",
+    "ja" : "",
+    "zh" : "",
+    "pt" : ""
+  },
+  "name" : "Netlify Panel",
+  "localizedDescriptions" : {
+    "de" : "",
+    "ja" : "",
+    "fr" : "",
+    "en" : "",
+    "zh" : "",
+    "it" : "",
+    "pt" : "",
+    "es" : "",
+    "ru" : ""
+  },
+  "color" : "rgba(0, 198, 165,1)",
+  "version" : "",
+  "description" : ""
+}

@@ -1,0 +1,43 @@
+{
+  "remoteResource" : null,
+  "color" : "rgba(238, 92, 98,1)",
+  "intentInputTypes" : [
+
+  ],
+  "author" : {
+    "name" : "thomfang",
+    "homepage" : "https:\/\/x.com\/thomfang",
+    "email" : "tilfon@live.com"
+  },
+  "name" : "Health Center",
+  "localizedNames" : {
+    "it" : "",
+    "en" : "",
+    "es" : "",
+    "fr" : "",
+    "pt" : "",
+    "ja" : "",
+    "de" : "",
+    "ru" : "",
+    "zh" : "健康数据"
+  },
+  "description" : "It shows the pressure state calculated by HRV, as well as heart rate, standing, steps and calories consumed, supporting three sizes: large, medium and small.",
+  "icon" : "bolt.heart.fill",
+  "localizedDescriptions" : {
+    "de" : "",
+    "pt" : "",
+    "fr" : "",
+    "ru" : "",
+    "zh" : "展示HRV计算的出的压力状态，以及显示心率、站立、步数和消耗的卡路里，支持大中小三种尺寸。",
+    "en" : "",
+    "es" : "",
+    "ja" : "",
+    "it" : ""
+  },
+  "contributors" : [
+
+  ],
+  "iconImage" : "",
+  "runInApp" : false,
+  "version" : "1.0.0"
+}

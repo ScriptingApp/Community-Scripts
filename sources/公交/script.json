@@ -1,0 +1,47 @@
+{
+  "iconImage" : "",
+  "icon" : "bus.fill",
+  "color" : "rgba(28, 140, 255,1)",
+  "description" : "",
+  "remoteResource" : {
+    "autoUpdateInterval" : 600,
+    "hash" : "b5de7fa8320f99bbe212954f4ae4569c",
+    "url" : "https:\/\/github.com\/ScriptingApp\/Community-Scripts\/raw\/refs\/heads\/main\/公交.scripting"
+  },
+  "runInApp" : false,
+  "version" : "1.0.0",
+  "localizedDescriptions" : {
+    "en" : "",
+    "zh" : "",
+    "de" : "",
+    "es" : "",
+    "ja" : "",
+    "pt" : "",
+    "it" : "",
+    "ru" : "",
+    "fr" : ""
+  },
+  "localizedNames" : {
+    "en" : "",
+    "zh" : "",
+    "de" : "",
+    "es" : "",
+    "ja" : "",
+    "pt" : "",
+    "it" : "",
+    "ru" : "",
+    "fr" : ""
+  },
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "author" : {
+    "email" : null,
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "name" : "001"
+  },
+  "name" : "公交"
+}

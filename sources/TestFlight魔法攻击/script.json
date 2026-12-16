@@ -1,0 +1,42 @@
+{
+  "permissions" : null,
+  "description" : "通过无码设备配对，以自定义 ServerRoot 启动 TestFlight。",
+  "version" : "1.0.0",
+  "icon" : "paperplane.fill",
+  "remoteResource" : null,
+  "author" : null,
+  "entry" : "index.tsx",
+  "name" : "TestFlight魔法攻击",
+  "iconImage" : null,
+  "runInApp" : true,
+  "intentInputTypes" : [
+
+  ],
+  "remoteDefinitionId" : null,
+  "localizedDescriptions" : {
+    "fr" : "",
+    "it" : "",
+    "en" : "",
+    "ja" : "",
+    "zh" : "",
+    "de" : "",
+    "pt" : "",
+    "ru" : "",
+    "es" : ""
+  },
+  "contributors" : [
+
+  ],
+  "color" : "#007AFF",
+  "localizedNames" : {
+    "fr" : "",
+    "it" : "",
+    "en" : "",
+    "ja" : "",
+    "zh" : "",
+    "de" : "",
+    "pt" : "",
+    "ru" : "",
+    "es" : ""
+  }
+}

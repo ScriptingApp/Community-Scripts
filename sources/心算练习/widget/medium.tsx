@@ -1,0 +1,30 @@
+import { Divider, Spacer, Text, VStack, HStack } from "scripting";
+import { ReloadButton } from "./comp/reload";
+import { IsAnswerButton } from "./comp/answer";
+
+export function View({
+  question,
+  answer,
+}: {
+  question: string;
+  answer: number;
+}) {
+  return (
+    <VStack padding>
+      <HStack>
+        <Text font={"headline"} lineLimit={1}>
+          {"每日一题"}
+        </Text>
+        <Spacer />
+        <ReloadButton />
+      </HStack>
+      <Divider padding={{ top: -4 }} />
+      <Text font={"title"} bold lineLimit={1}>
+        {question}
+      </Text>
+      <Spacer />
+      <IsAnswerButton answer={answer} font={"title"} />
+      <Spacer />
+    </VStack>
+  );
+}

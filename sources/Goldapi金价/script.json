@@ -1,0 +1,18 @@
+{
+  "description" : null,
+  "remoteResource" : null,
+  "name" : "Goldapi金价",
+  "contributors" : [
+
+  ],
+  "author" : null,
+  "localizedDescriptions" : null,
+  "color" : "rgba(243, 159, 68,1)",
+  "runInApp" : false,
+  "icon" : "yensign.circle.fill",
+  "localizedNames" : null,
+  "intentInputTypes" : [
+
+  ],
+  "version" : "1.0.0"
+}

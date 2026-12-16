@@ -1,0 +1,18 @@
+{
+  "contributors" : [
+
+  ],
+  "author" : null,
+  "runInApp" : false,
+  "icon" : "square.and.arrow.up",
+  "description" : null,
+  "name" : "共享脚本",
+  "intentInputTypes" : [
+    "FileURLs"
+  ],
+  "localizedDescriptions" : null,
+  "remoteResource" : null,
+  "color" : "rgba(28, 140, 255,1)",
+  "localizedNames" : null,
+  "version" : "1.0.0"
+}

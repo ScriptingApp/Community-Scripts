@@ -1,0 +1,38 @@
+{
+  "remoteResource" : null,
+  "author" : null,
+  "description" : "",
+  "icon" : "airplane",
+  "color" : "rgba(124, 76, 179,1)",
+  "localizedNames" : {
+    "ru" : "",
+    "es" : "",
+    "en" : "",
+    "ja" : "",
+    "de" : "",
+    "zh" : "",
+    "pt" : "",
+    "it" : "",
+    "fr" : ""
+  },
+  "runInApp" : false,
+  "name" : "节点流量",
+  "intentInputTypes" : [
+
+  ],
+  "localizedDescriptions" : {
+    "ja" : "",
+    "en" : "",
+    "de" : "",
+    "pt" : "",
+    "ru" : "",
+    "it" : "",
+    "zh" : "",
+    "fr" : "",
+    "es" : ""
+  },
+  "contributors" : [
+
+  ],
+  "version" : "1.0.0"
+}

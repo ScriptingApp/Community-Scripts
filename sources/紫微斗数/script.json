@@ -1,0 +1,18 @@
+{
+  "icon" : "sparkles",
+  "remoteResource" : null,
+  "description" : null,
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "version" : null,
+  "color" : "rgba(124, 76, 179,1)",
+  "runInApp" : false,
+  "localizedNames" : null,
+  "localizedDescriptions" : null,
+  "author" : null,
+  "name" : "紫微斗数"
+}

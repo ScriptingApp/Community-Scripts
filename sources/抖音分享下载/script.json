@@ -1,0 +1,26 @@
+{
+  "name": "抖音分享下载",
+  "icon": "square.and.arrow.down",
+  "color": "rgba(30, 144, 255, 1)",
+  "description": "从分享菜单接收抖音链接，自动解析并下载视频，可保存到相册或导出到文件。",
+  "runInApp": true,
+  "intentInputTypes": [
+    "URLs",
+    "Text"
+  ],
+  "version": "1.0.0",
+  "author": {
+    "name": "OpenAI Assistant",
+    "email": "",
+    "homepage": ""
+  },
+  "contributors": [],
+  "localizedNames": {
+    "zh": "抖音分享下载",
+    "en": "Douyin Share Downloader"
+  },
+  "localizedDescriptions": {
+    "zh": "从分享菜单接收抖音链接，自动解析并下载视频，可保存到相册或导出到文件。",
+    "en": "Receive a Douyin shared link, download the video, and save to Photos or export to Files."
+  }
+}

@@ -1,0 +1,22 @@
+{
+  "icon" : "photo.fill",
+  "name" : "透明背景",
+  "author" : null,
+  "localizedDescriptions" : null,
+  "runInApp" : false,
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "description" : null,
+  "version" : "1.0.0",
+  "remoteResource" : {
+    "url" : "https:\/\/joiner.i95.me\/scripting\/透明背景.scripting",
+    "hash" : "7e71b01f461120bd45a17cf3fda5878c",
+    "autoUpdateInterval" : 300
+  },
+  "localizedNames" : null,
+  "color" : "rgba(174, 109, 216,1)"
+}

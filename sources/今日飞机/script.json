@@ -1,0 +1,18 @@
+{
+  "name" : "今日飞机",
+  "remoteResource" : null,
+  "description" : null,
+  "runInApp" : false,
+  "contributors" : [
+
+  ],
+  "version" : "1.0.0",
+  "icon" : "airplane.departure",
+  "localizedNames" : null,
+  "intentInputTypes" : [
+
+  ],
+  "color" : "rgba(233, 123, 199,1)",
+  "author" : null,
+  "localizedDescriptions" : null
+}

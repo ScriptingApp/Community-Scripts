@@ -1,0 +1,18 @@
+{
+  "version" : "1.0.0",
+  "intentInputTypes" : [
+
+  ],
+  "runInApp" : false,
+  "localizedNames" : null,
+  "remoteResource" : null,
+  "icon" : "yensign.circle.fill",
+  "author" : null,
+  "contributors" : [
+
+  ],
+  "description" : null,
+  "color" : "rgba(243, 159, 68,1)",
+  "name" : "东方财富金价",
+  "localizedDescriptions" : null
+}

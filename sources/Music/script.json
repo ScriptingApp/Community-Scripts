@@ -1,0 +1,23 @@
+{
+  "description" : null,
+  "contributors" : [
+
+  ],
+  "icon" : "music.note",
+  "author" : {
+    "name" : "001",
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "email" : null
+  },
+  "version" : "1.0.0",
+  "iconImage" : null,
+  "localizedNames" : null,
+  "color" : "rgba(0, 198, 165,1)",
+  "name" : "Music",
+  "runInApp" : false,
+  "localizedDescriptions" : null,
+  "remoteResource" : null,
+  "intentInputTypes" : [
+    "Text"
+  ]
+}

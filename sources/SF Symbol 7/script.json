@@ -1,0 +1,18 @@
+{
+  "name" : "SF Symbol 7",
+  "author" : null,
+  "runInApp" : false,
+  "description" : null,
+  "contributors" : [
+
+  ],
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "icon" : "apple.logo",
+  "color" : "rgba(28, 140, 255,1)",
+  "intentInputTypes" : [
+
+  ],
+  "localizedDescriptions" : null,
+  "localizedNames" : null
+}

@@ -1,0 +1,45 @@
+{
+  "iconImage" : "",
+  "localizedDescriptions" : {
+    "ru" : "",
+    "it" : "",
+    "ja" : "",
+    "fr" : "",
+    "es" : "",
+    "zh" : "",
+    "de" : "",
+    "en" : "",
+    "pt" : ""
+  },
+  "name" : "Cloud Searcher",
+  "permissions" : null,
+  "runInApp" : false,
+  "localizedNames" : {
+    "ru" : "",
+    "it" : "",
+    "ja" : "",
+    "fr" : "",
+    "es" : "",
+    "zh" : "",
+    "de" : "",
+    "en" : "",
+    "pt" : ""
+  },
+  "color" : "systemBlue",
+  "author" : {
+    "name" : "001",
+    "email" : null,
+    "homepage" : "https:\/\/github.com\/001ProMax"
+  },
+  "icon" : "cloud.fill",
+  "entry" : "index.tsx",
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "version" : "",
+  "description" : "",
+  "remoteResource" : null
+}

@@ -1,0 +1,18 @@
+{
+  "contributors" : [
+
+  ],
+  "localizedDescriptions" : null,
+  "version" : "1.0.0",
+  "icon" : "airplane.departure",
+  "name" : "今日飞机 - 糖心",
+  "intentInputTypes" : [
+
+  ],
+  "color" : "rgba(233, 123, 199,1)",
+  "author" : null,
+  "description" : null,
+  "remoteResource" : null,
+  "localizedNames" : null,
+  "runInApp" : false
+}

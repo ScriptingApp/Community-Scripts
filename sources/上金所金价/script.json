@@ -1,0 +1,18 @@
+{
+  "remoteResource" : null,
+  "localizedNames" : null,
+  "icon" : "yensign.circle.fill",
+  "runInApp" : false,
+  "author" : null,
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "localizedDescriptions" : null,
+  "name" : "上金所金价",
+  "description" : "A widget to display gold price.",
+  "version" : "1.0.0",
+  "color" : "rgba(243, 159, 68,1)"
+}

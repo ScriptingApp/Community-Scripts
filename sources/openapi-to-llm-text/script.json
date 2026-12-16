@@ -1,0 +1,40 @@
+{
+  "icon" : "square.2.layers.3d.fill",
+  "runInApp" : false,
+  "entry" : "index.tsx",
+  "color" : "rgba(102, 196, 235,1)",
+  "localizedDescriptions" : {
+    "ja" : "",
+    "it" : "",
+    "es" : "",
+    "de" : "",
+    "pt" : "",
+    "zh" : "",
+    "en" : "",
+    "ru" : "",
+    "fr" : ""
+  },
+  "description" : null,
+  "contributors" : [
+
+  ],
+  "author" : null,
+  "iconImage" : null,
+  "intentInputTypes" : [
+
+  ],
+  "name" : "openapi-to-llm-text",
+  "localizedNames" : {
+    "ja" : "",
+    "it" : "",
+    "es" : "",
+    "de" : "",
+    "pt" : "",
+    "zh" : "",
+    "en" : "",
+    "ru" : "",
+    "fr" : ""
+  },
+  "remoteResource" : null,
+  "version" : "1.0.0"
+}

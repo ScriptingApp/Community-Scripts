@@ -1,0 +1,39 @@
+{
+  "version" : "1.0.0",
+  "runInApp" : false,
+  "contributors" : [
+
+  ],
+  "description" : null,
+  "icon" : "document.badge.arrow.up",
+  "localizedDescriptions" : {
+    "ja" : "",
+    "en" : "",
+    "ru" : "",
+    "it" : "",
+    "de" : "",
+    "fr" : "",
+    "es" : "",
+    "zh" : "",
+    "pt" : ""
+  },
+  "intentInputTypes" : [
+
+  ],
+  "iconImage" : null,
+  "localizedNames" : {
+    "ru" : "",
+    "fr" : "",
+    "it" : "",
+    "ja" : "",
+    "es" : "",
+    "pt" : "",
+    "zh" : "",
+    "de" : "",
+    "en" : ""
+  },
+  "remoteResource" : null,
+  "name" : "文件传输助手",
+  "color" : "rgba(0, 198, 165,1)",
+  "author" : null
+}

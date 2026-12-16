@@ -1,0 +1,18 @@
+{
+  "author" : null,
+  "localizedNames" : null,
+  "localizedDescriptions" : null,
+  "runInApp" : false,
+  "icon" : "yensign.circle.fill",
+  "name" : "Twelvedata金价",
+  "intentInputTypes" : [
+
+  ],
+  "color" : "rgba(243, 159, 68,1)",
+  "description" : null,
+  "version" : "1.0.0",
+  "contributors" : [
+
+  ],
+  "remoteResource" : null
+}

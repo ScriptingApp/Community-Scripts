@@ -1,0 +1,19 @@
+{
+  "localizedDescriptions" : null,
+  "color" : "rgba(28, 140, 255,1)",
+  "iconImage" : null,
+  "icon" : "arrow.down.app.dashed",
+  "description" : null,
+  "author" : null,
+  "remoteResource" : null,
+  "intentInputTypes" : [
+    "URLs"
+  ],
+  "contributors" : [
+
+  ],
+  "name" : "图标工具",
+  "runInApp" : false,
+  "version" : "1.0.0",
+  "localizedNames" : null
+}

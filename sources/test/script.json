@@ -1,0 +1,18 @@
+{
+  "contributors" : [
+
+  ],
+  "intentInputTypes" : [
+
+  ],
+  "description" : null,
+  "name" : "test",
+  "localizedNames" : null,
+  "icon" : "square.2.layers.3d.fill",
+  "author" : null,
+  "runInApp" : false,
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "localizedDescriptions" : null,
+  "color" : "rgba(71, 102, 194,1)"
+}

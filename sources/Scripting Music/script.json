@@ -1,0 +1,43 @@
+{
+  "intentInputTypes" : [
+
+  ],
+  "iconImage" : "",
+  "localizedNames" : {
+    "pt" : "",
+    "fr" : "",
+    "ru" : "",
+    "zh" : "",
+    "ja" : "",
+    "es" : "",
+    "de" : "",
+    "it" : "",
+    "en" : ""
+  },
+  "contributors" : [
+
+  ],
+  "runInApp" : false,
+  "remoteResource" : null,
+  "localizedDescriptions" : {
+    "pt" : "",
+    "zh" : "",
+    "en" : "",
+    "fr" : "",
+    "ja" : "",
+    "de" : "",
+    "es" : "",
+    "it" : "",
+    "ru" : ""
+  },
+  "description" : "Music Player by https:\/\/github.com\/thomfang",
+  "version" : "1.0.0",
+  "color" : "rgba(255, 48, 0, 1.00)",
+  "name" : "Scripting Music",
+  "icon" : "music.note",
+  "author" : {
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "email" : null,
+    "name" : "001"
+  }
+}

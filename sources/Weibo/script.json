@@ -1,0 +1,21 @@
+{
+  "description" : null,
+  "version" : null,
+  "localizedNames" : null,
+  "localizedDescriptions" : null,
+  "name" : "Weibo",
+  "author" : null,
+  "intentInputTypes" : [
+    "URLs",
+    "Images",
+    "FileURLs",
+    "Text"
+  ],
+  "remoteResource" : null,
+  "runInApp" : false,
+  "color" : "rgba(238, 92, 98,1)",
+  "contributors" : [
+
+  ],
+  "icon" : "tornado"
+}

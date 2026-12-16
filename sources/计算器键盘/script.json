@@ -1,0 +1,44 @@
+{
+  "iconImage" : null,
+  "localizedDescriptions" : {
+    "de" : "",
+    "zh" : "",
+    "ja" : "",
+    "it" : "",
+    "fr" : "",
+    "en" : "",
+    "pt" : "",
+    "es" : "",
+    "ru" : ""
+  },
+  "runInApp" : false,
+  "description" : null,
+  "color" : "rgba(128, 138, 148,1)",
+  "contributors" : [
+
+  ],
+  "name" : "计算器键盘",
+  "version" : "1.0.0",
+  "author" : {
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "email" : null,
+    "name" : "001"
+  },
+  "intentInputTypes" : [
+
+  ],
+  "localizedNames" : {
+    "de" : "",
+    "zh" : "",
+    "ja" : "",
+    "it" : "",
+    "fr" : "",
+    "en" : "",
+    "pt" : "",
+    "es" : "",
+    "ru" : ""
+  },
+  "remoteResource" : null,
+  "icon" : "plus.forwardslash.minus",
+  "entry" : "index.tsx"
+}

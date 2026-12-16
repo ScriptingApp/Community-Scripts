@@ -1,0 +1,43 @@
+{
+  "icon" : "clock",
+  "name" : "时间戳工具",
+  "author" : {
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "email" : null,
+    "name" : "001"
+  },
+  "description" : null,
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "localizedDescriptions" : {
+    "es" : "",
+    "de" : "",
+    "ru" : "",
+    "en" : "",
+    "pt" : "",
+    "zh" : "",
+    "ja" : "",
+    "fr" : "",
+    "it" : ""
+  },
+  "iconImage" : null,
+  "runInApp" : false,
+  "localizedNames" : {
+    "es" : "",
+    "de" : "",
+    "ru" : "",
+    "en" : "",
+    "pt" : "",
+    "zh" : "",
+    "ja" : "",
+    "fr" : "",
+    "it" : ""
+  },
+  "color" : "rgba(28, 140, 255,1)",
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ]
+}

@@ -1,0 +1,43 @@
+{
+  "iconImage" : null,
+  "description" : null,
+  "name" : "Testfight",
+  "intentInputTypes" : [
+
+  ],
+  "version" : "1.0.0",
+  "localizedNames" : {
+    "zh" : "",
+    "fr" : "",
+    "it" : "",
+    "en" : "",
+    "pt" : "",
+    "de" : "",
+    "es" : "",
+    "ja" : "",
+    "ru" : ""
+  },
+  "remoteResource" : null,
+  "color" : "rgba(28, 140, 255,1)",
+  "icon" : "link.badge.plus",
+  "runInApp" : false,
+  "contributors" : [
+
+  ],
+  "author" : {
+    "email" : null,
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "name" : "001"
+  },
+  "localizedDescriptions" : {
+    "es" : "",
+    "en" : "",
+    "de" : "",
+    "fr" : "",
+    "it" : "",
+    "pt" : "",
+    "ru" : "",
+    "ja" : "",
+    "zh" : ""
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "name" : "罗盘",
+  "runInApp" : false,
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "iconImage" : "",
+  "color" : "rgba(252, 124, 93,1)",
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "localizedNames" : {
+    "it" : "",
+    "ja" : "",
+    "zh" : "",
+    "ru" : "",
+    "pt" : "",
+    "es" : "",
+    "de" : "",
+    "fr" : "",
+    "en" : ""
+  },
+  "icon" : "safari",
+  "description" : "",
+  "author" : {
+    "email" : null,
+    "homepage" : "https:\/\/github.com\/001ProMax",
+    "name" : "001"
+  },
+  "localizedDescriptions" : {
+    "it" : "",
+    "ja" : "",
+    "zh" : "",
+    "ru" : "",
+    "pt" : "",
+    "es" : "",
+    "de" : "",
+    "fr" : "",
+    "en" : ""
+  }
+}

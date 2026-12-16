@@ -1,0 +1,18 @@
+{
+  "name" : "网易云音乐热评",
+  "localizedNames" : null,
+  "version" : "1.0.0",
+  "runInApp" : false,
+  "intentInputTypes" : [
+
+  ],
+  "localizedDescriptions" : null,
+  "author" : null,
+  "remoteResource" : null,
+  "description" : null,
+  "icon" : "square.2.layers.3d.fill",
+  "contributors" : [
+
+  ],
+  "color" : "rgba(238, 92, 98,1)"
+}

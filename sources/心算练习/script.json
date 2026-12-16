@@ -1,0 +1,18 @@
+{
+  "author" : null,
+  "icon" : "brain",
+  "color" : "rgba(28, 140, 255,1)",
+  "runInApp" : false,
+  "remoteResource" : null,
+  "localizedNames" : null,
+  "version" : "1.0.0",
+  "localizedDescriptions" : null,
+  "intentInputTypes" : [
+
+  ],
+  "name" : "心算练习",
+  "description" : null,
+  "contributors" : [
+
+  ]
+}

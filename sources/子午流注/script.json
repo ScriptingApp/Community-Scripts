@@ -1,0 +1,18 @@
+{
+  "icon" : "gauge.with.needle",
+  "version" : "1.0.0",
+  "localizedDescriptions" : null,
+  "color" : "rgba(184, 158, 128,1)",
+  "localizedNames" : null,
+  "author" : null,
+  "description" : null,
+  "runInApp" : false,
+  "intentInputTypes" : [
+
+  ],
+  "remoteResource" : null,
+  "contributors" : [
+
+  ],
+  "name" : "子午流注"
+}

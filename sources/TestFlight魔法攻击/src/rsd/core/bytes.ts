@@ -1,0 +1,66 @@
+// 字节与编码工具：hex / base64 / 拼接 / 定长读写。
+//
+// base64 走 Node 的 Buffer（本运行时内置），集中在这里以便将来替换。
+export const toBase64 = (bytes: Uint8Array): string => {
+  return Buffer.from(bytes.buffer as ArrayBuffer, bytes.byteOffset, bytes.byteLength).toString("base64")
+}
+export const fromBase64 = (text: string): Uint8Array => {
+  const buf: any = Buffer.from(text, "base64")
+  return new Uint8Array(buf.buffer as ArrayBuffer, buf.byteOffset, buf.byteLength)
+}
+export const toHex = (bytes: Uint8Array): string => {
+  let out: string = ""
+  for (let i: number = 0; i < bytes.length; i++)
+    out += bytes[i].toString(16).padStart(2, "0")
+  return out
+}
+export const fromHex = (hex: string): Uint8Array => {
+  const clean: string = hex.replace(/[^0-9a-fA-F]/g, "")
+  const out: Uint8Array<ArrayBuffer> = new Uint8Array(clean.length >> 1)
+  for (let i: number = 0; i < out.length; i++)
+    out[i] = parseInt(clean.substr(i * 2, 2), 16)
+  return out
+}
+export const concat = (...parts: Uint8Array[]): Uint8Array => {
+  let total: number = 0
+  for (const p of parts)
+    total += p.length
+  const out: Uint8Array<ArrayBuffer> = new Uint8Array(total)
+  let offset: number = 0
+  for (const p of parts) {
+    out.set(p, offset)
+    offset += p.length
+  }
+  return out
+}
+export const utf8 = (text: string): Uint8Array => {
+  return new TextEncoder().encode(text)
+}
+export const fromUtf8 = (bytes: Uint8Array): string => {
+  return new TextDecoder().decode(bytes)
+}
+/** 转成独立的 ArrayBuffer，避免把整块底层 buffer 传给原生侧。 */
+export const toArrayBuffer = (bytes: Uint8Array): ArrayBuffer => {
+  return bytes.slice().buffer as ArrayBuffer
+}
+export const u32le = (value: number): Uint8Array => {
+  const out: Uint8Array<ArrayBuffer> = new Uint8Array(4)
+  new DataView(out.buffer).setUint32(0, value >>> 0, true)
+  return out
+}
+export const u16be = (value: number): Uint8Array => {
+  const out: Uint8Array<ArrayBuffer> = new Uint8Array(2)
+  new DataView(out.buffer).setUint16(0, value & 0xffff, false)
+  return out
+}
+export const u64le = (value: number): Uint8Array => {
+  const out: Uint8Array<ArrayBuffer> = new Uint8Array(8)
+  new DataView(out.buffer).setBigUint64(0, BigInt(Math.max(0, Math.trunc(value))), true)
+  return out
+}
+export const readU32LE = (bytes: Uint8Array, offset: number): number => {
+  return new DataView(bytes.buffer as ArrayBuffer, bytes.byteOffset).getUint32(offset, true)
+}
+export const readU16BE = (bytes: Uint8Array, offset: number): number => {
+  return new DataView(bytes.buffer as ArrayBuffer, bytes.byteOffset).getUint16(offset, false)
+}

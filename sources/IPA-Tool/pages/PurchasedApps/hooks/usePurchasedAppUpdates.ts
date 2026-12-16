@@ -1,0 +1,52 @@
+import { useCallback, useRef } from "scripting"
+import type {
+  PurchasedAppItem,
+  RegisterPurchasedAppUpdate,
+  UpdatePurchasedApp,
+} from "../model/types"
+
+type PurchasedAppUpdateListeners = Map<string, Set<() => void>>
+
+/** 原地补充唯一源数据，并只通知对应 App 的卡片重新渲染。 */
+export function usePurchasedAppUpdates(items: PurchasedAppItem[]) {
+  const itemsRef = useRef(items)
+  const listenersRef = useRef<PurchasedAppUpdateListeners>(new Map())
+  itemsRef.current = items
+
+  const updateItem = useCallback<UpdatePurchasedApp>((appId, patch) => {
+    const item = itemsRef.current.find(value => value.id === appId)
+    const listeners = listenersRef.current.get(appId)
+    if (!item) return
+
+    const fieldsToFill = Object.fromEntries(
+      Object.entries(patch).filter(([key, value]) => {
+        const current = item[key as keyof PurchasedAppItem]
+        return (
+          current === undefined ||
+          current === null ||
+          current === ""
+        ) && value !== undefined && value !== ""
+      }),
+    ) as Partial<PurchasedAppItem>
+
+    if (!Object.keys(fieldsToFill).length) return
+    Object.assign(item, fieldsToFill)
+    listeners?.forEach(listener => listener())
+  }, [])
+
+  const registerUpdate = useCallback<RegisterPurchasedAppUpdate>(
+    (appId, listener) => {
+      const listeners = listenersRef.current.get(appId) ?? new Set()
+      listeners.add(listener)
+      listenersRef.current.set(appId, listeners)
+
+      return () => {
+        listeners.delete(listener)
+        if (!listeners.size) listenersRef.current.delete(appId)
+      }
+    },
+    [],
+  )
+
+  return { updateItem, registerUpdate }
+}

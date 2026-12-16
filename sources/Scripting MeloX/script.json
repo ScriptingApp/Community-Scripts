@@ -1,0 +1,26 @@
+{
+  "name": "Scripting MeloX",
+  "icon": "music.note.list",
+  "color": "rgba(236, 65, 65, 1.00)",
+  "version": "1.2.0",
+  "runInApp": false,
+  "description": "Netease Cloud Music client for Scripting — search, stream, download, lyrics, and local library.",
+  "localizedNames": {
+    "zh": "Scripting MeloX",
+    "en": "Scripting MeloX"
+  },
+  "localizedDescriptions": {
+    "zh": "基于 Scripting 的网易云轻量客户端：搜索、在线播放、下载入库、歌词与个人内容。",
+    "en": "A lightweight Netease Cloud Music client for Scripting."
+  },
+  "author": {
+    "name": "Scripting MeloX",
+    "email": null,
+    "homepage": null
+  },
+  "contributors": [],
+  "intentInputTypes": [],
+  "permissions": null,
+  "iconImage": "",
+  "entry": "index.tsx"
+}

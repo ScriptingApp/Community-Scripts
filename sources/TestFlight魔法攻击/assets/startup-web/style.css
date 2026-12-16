@@ -1,0 +1,32 @@
+/* E / 柔缎流光: SVG gradients, Gaussian soft light and CSS material from the chosen Web study. */
+*{box-sizing:border-box}html,body{margin:0;width:100%;height:100%;overflow:hidden;background:transparent;pointer-events:none;font-family:-apple-system,'PingFang SC',sans-serif}
+/* Absolute layers must resolve against the measured native surface, not the
+   initial WebKit viewport, which can still reserve the bottom toolbar area. */
+body{position:relative;opacity:0;--bg:#f3efe7;--surface:#fffcf5;--primary:#493c32;--secondary:#7a695a;--accent:#ac5938;--border:rgba(115,90,59,.15);--mat-low:#cdbda8;--mat-mid:#f1e7d7;--mat-high:#fffdf4;--shade:#493c32;--ink-high:#a16f46}
+body[data-theme=dark]{--surface:#302c26;--mat-low:#171715;--mat-mid:#4e4335;--mat-high:#9f8868;--shade:#000;--ink-high:#ebbe88}
+#paper,#material,#fold,#fiber{position:absolute;inset:0;width:100%;height:100%}#paper{background:var(--bg)}
+#daylight{position:absolute;inset:0;background:radial-gradient(ellipse at 12% 23%,color-mix(in srgb,var(--surface) 85%,transparent),transparent 60%),radial-gradient(ellipse at 100% 100%,color-mix(in srgb,var(--accent) 9%,transparent),transparent 70%);will-change:transform,opacity}
+#atmosphere{position:absolute;inset:-15%;background:linear-gradient(118deg,transparent 25%,rgb(255 253 243 / .25) 48%,transparent 70%);will-change:transform,opacity}
+#atmosphere i,#atmosphere b{position:absolute;inset:-20%;display:block}
+#atmosphere i{background:linear-gradient(117deg,transparent 26%,rgb(255 252 238 / .72) 38%,rgb(198 171 137 / .08) 44%,transparent 59%);transform:rotate(-6deg)}
+#atmosphere b{background:linear-gradient(122deg,transparent 38%,rgb(136 107 72 / .075) 51%,transparent 67%)}
+body[data-theme=dark] #atmosphere{background:linear-gradient(118deg,transparent 25%,rgb(210 176 127 / .035) 48%,transparent 70%)}
+body[data-theme=dark] #atmosphere i{background:linear-gradient(117deg,transparent 26%,rgb(244 206 149 / .08) 38%,rgb(198 171 137 / .03) 44%,transparent 59%)}
+#paper::after{content:"";position:absolute;inset:0;background:url('../paper-grain.png') repeat;opacity:.028;mix-blend-mode:multiply}
+
+#fold{overflow:visible}#wordmark{position:absolute;left:0;top:0;overflow:visible;transform-origin:0 0;will-change:transform}
+#readout{position:absolute;color:var(--secondary)}#track{position:relative;height:2px}#track-wave{position:absolute;left:0;top:50%;width:100%;height:32px;transform:translateY(-50%);overflow:visible}#track-wave path{fill:none;stroke-linecap:round}#track-rail{stroke:var(--border)}#track-fill{stroke:var(--accent)}
+#meta{display:block;pointer-events:none}
+#failure-message{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+#retry{display:block;position:relative;width:44px;height:44px;margin:18px auto 0;padding:0;border:0;background:none;color:var(--accent);cursor:pointer;pointer-events:auto;touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+#retry[hidden]{display:none}#retry:disabled{pointer-events:none;cursor:default}
+#retry:focus-visible{outline:2px solid var(--accent);outline-offset:5px;border-radius:50%}
+#retry-face,#retry-ripple{position:absolute;inset:0;border-radius:50%;pointer-events:none}
+#retry-face{display:grid;place-items:center;background:color-mix(in srgb,var(--surface) 65%,transparent);border:1px solid color-mix(in srgb,var(--accent) 35%,transparent)}
+#retry-face svg{width:19px;height:19px}#retry-ripple{border:1px solid var(--accent);opacity:0}
+
+/* Match Web E: paper grain plus a separate fine fiber layer. */
+#fiber::after{content:'';position:absolute;inset:0;opacity:.035;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='f'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.7' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23f)' opacity='.5'/%3E%3C/svg%3E");mix-blend-mode:multiply}
+body[data-theme=dark] #fiber::after{mix-blend-mode:screen}
+
+#light,#light-vectors,#edge-vectors,#soft-light{position:absolute;inset:0;width:100%;height:100%;overflow:visible}#soft-light{display:none}

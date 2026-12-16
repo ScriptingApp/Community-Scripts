@@ -1,0 +1,231 @@
+<!doctype html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title></title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page-start: #F2F5F6;
+      --page-middle: #DFE6ED;
+      --page-end: #C7D0DB;
+      --text: #182D40;
+      --secondary: #465B70;
+      --accent: #3979B6;
+      --accent-light: #68A9D5;
+      --glass-light: rgba(255, 255, 255, .49);
+      --glass-shade: rgba(240, 247, 253, .12);
+      --glass-stroke: rgba(107, 132, 158, .31);
+      --glass-rim: rgba(255, 255, 255, .84);
+      --glass-shadow: rgba(57, 76, 95, .18);
+      --tile-ink: #255B90;
+      --tile-light: rgba(255, 255, 255, .64);
+      --tile-shade: rgba(101, 158, 213, .20);
+      --track: rgba(53, 102, 149, .17);
+      --error: #9A2D3B;
+      --error-tint: rgba(185, 54, 71, .16);
+    }
+
+    * { box-sizing: border-box; }
+
+    html, body { min-height: 100%; }
+    html { background: var(--page-end); }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      display: grid;
+      place-items: center;
+      padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Display", sans-serif;
+      color: var(--text);
+      background: linear-gradient(to bottom right, var(--page-start), var(--page-middle), var(--page-end));
+    }
+
+    main {
+      width: min(100%, 360px);
+      padding: 42px 30px 34px;
+      text-align: center;
+      border: 1px solid var(--glass-stroke);
+      border-radius: 30px;
+      background: linear-gradient(145deg, var(--glass-light), var(--glass-shade) 68%);
+      box-shadow: inset 0 1px 0 var(--glass-rim), 0 16px 44px var(--glass-shadow);
+      -webkit-backdrop-filter: blur(14px);
+      backdrop-filter: blur(14px);
+    }
+
+    .mark {
+      position: relative;
+      width: 88px;
+      height: 88px;
+      margin: 0 auto 26px;
+      display: grid;
+      place-items: center;
+    }
+
+    .ring {
+      position: absolute;
+      inset: 0;
+      border-radius: 50%;
+      background: conic-gradient(from 20deg, transparent 0 28%, var(--accent) 57%, var(--accent-light) 83%, transparent 100%);
+      -webkit-mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.3px));
+      mask: radial-gradient(farthest-side, transparent calc(100% - 2px), #000 calc(100% - 1.3px));
+      animation: spin 1.15s linear infinite;
+    }
+
+    .icon {
+      width: 68px;
+      height: 68px;
+      display: grid;
+      place-items: center;
+      border: 1px solid var(--glass-stroke);
+      border-radius: 22px;
+      color: var(--tile-ink);
+      background: linear-gradient(145deg, var(--tile-light), var(--tile-shade));
+      box-shadow: inset 0 1px 0 var(--glass-rim), 0 7px 16px var(--glass-shadow);
+    }
+
+    .icon svg { width: 32px; height: 32px; }
+
+    h1 {
+      margin: 0;
+      font-size: 23px;
+      line-height: 1.25;
+      font-weight: 700;
+      letter-spacing: -.3px;
+    }
+
+    p {
+      margin: 10px auto 0;
+      max-width: 240px;
+      color: var(--secondary);
+      font-size: 14px;
+      line-height: 1.5;
+    }
+
+    .progress {
+      height: 4px;
+      margin-top: 28px;
+      overflow: hidden;
+      border-radius: 99px;
+      background: var(--track);
+    }
+
+    .progress::after {
+      content: "";
+      display: block;
+      width: 42%;
+      height: 100%;
+      border-radius: inherit;
+      background: linear-gradient(90deg, var(--accent), var(--accent-light));
+      animation: loading 1.45s ease-in-out infinite;
+    }
+
+    body.failed .ring,
+    body.failed .progress { display: none; }
+    body.failed .icon {
+      color: var(--error);
+      background: linear-gradient(145deg, var(--tile-light), var(--error-tint));
+    }
+    body.failed #detail {
+      max-width: 290px;
+      color: var(--error);
+      white-space: pre-wrap;
+      overflow-wrap: anywhere;
+    }
+
+    @keyframes spin { to { transform: rotate(360deg); } }
+    @keyframes loading {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(340%); }
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page-start: #34414C;
+        --page-middle: #222B36;
+        --page-end: #111821;
+        --text: #EAF1F7;
+        --secondary: #BCCADA;
+        --accent: #7AB6E8;
+        --accent-light: #C0E4FF;
+        --glass-light: rgba(186, 213, 236, .22);
+        --glass-shade: rgba(123, 158, 191, .05);
+        --glass-stroke: rgba(160, 185, 210, .26);
+        --glass-rim: rgba(220, 236, 251, .53);
+        --glass-shadow: rgba(4, 9, 17, .36);
+        --tile-ink: #CCE8FF;
+        --tile-light: rgba(176, 218, 252, .28);
+        --tile-shade: rgba(98, 150, 202, .12);
+        --track: rgba(145, 187, 225, .20);
+        --error: #FFB5BD;
+        --error-tint: rgba(230, 106, 126, .18);
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .ring, .progress::after { animation: none; }
+      .progress::after { transform: translateX(69%); }
+    }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="mark" aria-hidden="true">
+      <div class="ring"></div>
+      <div class="icon">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M14 3H6.8A1.8 1.8 0 0 0 5 4.8v14.4A1.8 1.8 0 0 0 6.8 21h10.4a1.8 1.8 0 0 0 1.8-1.8V8z" />
+          <path d="M14 3v5h5" />
+          <path d="m9 16 6.7-6.7a1.4 1.4 0 0 1 2 2L11 18l-3 .7z" />
+        </svg>
+      </div>
+    </div>
+    <h1 id="status"></h1>
+    <p id="detail"></p>
+    <div class="progress" aria-hidden="true"></div>
+  </main>
+
+  <script src="./sap-signer.js"></script>
+  <script>
+    let signingCopy;
+
+    window.setSigningStatus = (message, detail) => {
+      document.getElementById("status").textContent = message;
+      if (detail) document.getElementById("detail").textContent = detail;
+    };
+
+    window.configureSigningPage = copy => {
+      signingCopy = copy;
+      document.documentElement.lang = copy.language;
+      document.title = copy.title;
+      setSigningStatus(copy.status, copy.detail);
+      return true;
+    };
+
+    window.setSigningError = error => {
+      document.body.classList.add("failed");
+      document.getElementById("status").textContent = signingCopy.failure;
+      document.getElementById("detail").textContent = error;
+    };
+
+    // loadURL 完成不代表新展示的 WebView 已绘制。同步 WASM 执行前
+    // 等待两个动画帧，再让出一次任务，确保进度界面先显示出来。
+    window.waitForDownloadPaint = () => new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => reject(new Error(signingCopy.paintTimeout)), 5000);
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        setTimeout(() => {
+          clearTimeout(timeout);
+          const status = document.getElementById("status");
+          const bounds = status.getBoundingClientRect();
+          if (document.visibilityState !== "visible" || bounds.width <= 0 || bounds.height <= 0) {
+            reject(new Error(signingCopy.notVisible));
+            return;
+          }
+          resolve(true);
+        }, 25);
+      }));
+    });
+  </script>
+</body>
+</html>

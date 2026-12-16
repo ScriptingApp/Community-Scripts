@@ -1,0 +1,22 @@
+{
+  "localizedNames" : null,
+  "intentInputTypes" : [
+
+  ],
+  "color" : "rgba(124, 76, 179,1)",
+  "contributors" : [
+
+  ],
+  "localizedDescriptions" : null,
+  "icon" : "cursorarrow.rays",
+  "name" : "Widget Animation Demo",
+  "runInApp" : false,
+  "description" : null,
+  "remoteResource" : null,
+  "author" : {
+    "homepage" : "https:\/\/x.com\/thomfang",
+    "name" : "thomfang",
+    "email" : "tilfon@live.com"
+  },
+  "version" : "1.0.0"
+}

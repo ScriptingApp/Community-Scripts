@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "libraries": {
+    "iphoneos": "TestFlightLights.iphoneos.metallib",
+    "iphonesimulator": "TestFlightLights.iphonesimulator.metallib"
+  },
+  "functions": [
+    { "name": "testFlightOrbitPhase", "effect": "colorEffect", "arguments": ["boundingRect"] },
+    { "name": "testFlightIconRim", "effect": "layerEffect", "arguments": ["boundingRect", "float", "float", "color"] },
+    { "name": "testFlightSweepProfile", "effect": "colorEffect", "arguments": ["boundingRect"] },
+    { "name": "searchCardGlassLight", "effect": "colorEffect", "arguments": ["boundingRect", "float"] }
+  ]
+}

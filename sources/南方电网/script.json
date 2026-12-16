@@ -1,0 +1,23 @@
+{
+  "name": "南方电网",
+  "color": "rgba(0, 146, 255,1)",
+  "icon": "bolt.house.fill",
+  "runInApp": false,
+  "version": "1.0.0",
+  "intentInputTypes": [],
+  "description": "南方电网电费与用电量桌面小组件，支持扫码登录和缴费号配置。",
+  "localizedNames": {
+    "zh": "南方电网",
+    "en": "China Southern Power Grid"
+  },
+  "localizedDescriptions": {
+    "zh": "查看南方电网余额、欠费、当月用电与最新日用电信息。",
+    "en": "View balance, arrears, monthly usage, and latest daily usage from China Southern Power Grid."
+  },
+  "author": {
+    "name": "thomfang",
+    "email": "tilfon@live.com",
+    "homepage": "https://x.com/thomfang"
+  },
+  "contributors": []
+}

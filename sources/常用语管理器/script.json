@@ -1,0 +1,18 @@
+{
+  "localizedDescriptions" : null,
+  "runInApp" : false,
+  "color" : "rgba(28, 140, 255,1)",
+  "localizedNames" : null,
+  "remoteResource" : null,
+  "contributors" : [
+
+  ],
+  "name" : "常用语管理器",
+  "intentInputTypes" : [
+
+  ],
+  "version" : "1.0.0",
+  "icon" : "text.bubble",
+  "description" : null,
+  "author" : null
+}

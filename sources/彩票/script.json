@@ -1,0 +1,18 @@
+{
+  "localizedNames" : null,
+  "remoteResource" : null,
+  "name" : "彩票",
+  "localizedDescriptions" : null,
+  "color" : "rgba(252, 124, 93,1)",
+  "icon" : "square.2.layers.3d.fill",
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "author" : null,
+  "description" : null,
+  "runInApp" : false,
+  "version" : "1.0.0"
+}

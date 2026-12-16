@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><link rel="stylesheet" href="style.css"><title>Relay Startup</title></head>
+<body><div id="paper"></div><div id="material">
+<div id="daylight"></div><div id="atmosphere"><i></i><b></b></div><div id="fiber"></div>
+<svg id="fold" preserveAspectRatio="none" aria-hidden="true"><defs>
+<linearGradient id="face" x1="0" y1="0" x2="1" y2=".7"><stop stop-color="var(--mat-low)"/><stop offset=".44" stop-color="var(--mat-mid)"/><stop offset=".57" stop-color="var(--mat-high)"/><stop offset=".68" stop-color="var(--mat-mid)"/><stop offset="1" stop-color="var(--mat-low)"/></linearGradient>
+<linearGradient id="rim" x1="0" y1="0" x2="1" y2="1"><stop stop-color="var(--mat-high)" stop-opacity="0"/><stop offset=".42" stop-color="var(--mat-high)" stop-opacity=".03"/><stop offset=".57" stop-color="var(--mat-high)" stop-opacity=".7"/><stop offset=".72" stop-color="var(--mat-high)" stop-opacity="0"/></linearGradient>
+<filter id="soft" color-interpolation-filters="sRGB" filterUnits="userSpaceOnUse"><feGaussianBlur stdDeviation="9"/></filter>
+<path id="main-shadow" fill="none" stroke="var(--shade)"/><path id="lower-shadow" fill="none" stroke="var(--shade)"/>
+</defs>
+<g id="surfaces"><path id="main-face" fill="url(#face)" opacity=".9"/><g id="main-penumbra" opacity=".08"/><path id="lower-face" fill="url(#face)" opacity=".75"/><g id="lower-penumbra" opacity=".06"/></g>
+</svg><div id="light"><canvas id="soft-light" aria-hidden="true"></canvas><svg id="light-vectors" preserveAspectRatio="none" aria-hidden="true"><path id="ribbon" filter="url(#soft)" fill="none" stroke="url(#rim)" stroke-width="96"/><path id="hairline" fill="none" stroke="var(--mat-high)" stroke-width="2" opacity=".25"/></svg></div><svg id="edge-vectors" preserveAspectRatio="none" aria-hidden="true"><path id="main-edge" fill="none" stroke="var(--border)" stroke-width="1"/><path id="lower-edge" fill="none" stroke="var(--border)" stroke-width="1"/>
+</svg></div>
+<svg id="wordmark" viewBox="0 0 112 80" aria-label="Relay"><defs><linearGradient id="ink" gradientUnits="userSpaceOnUse" spreadMethod="repeat" x1="0" y1="0"><stop stop-color="var(--primary)"/><stop offset=".08" stop-color="var(--primary)"/><stop offset=".25" stop-color="var(--ink-high)"/><stop offset=".43" stop-color="var(--primary)"/><stop offset="1" stop-color="var(--primary)"/></linearGradient></defs><g id="glyphs"></g></svg>
+<div id="readout" role="progressbar" aria-label="下载开发者镜像" aria-valuemin="0" aria-valuemax="100"><div id="track"><svg id="track-wave" aria-hidden="true" preserveAspectRatio="none"><path id="track-rail"/><path id="track-fill" pathLength="1" stroke-dasharray="1 1" stroke-dashoffset="1"/></svg></div><canvas id="meta" aria-hidden="true"></canvas><div id="failure-message" role="alert"></div>
+<button id="retry" type="button" aria-label="重新下载开发者镜像" hidden><span id="retry-ripple" aria-hidden="true"></span><span id="retry-face" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M19.5 10a7.5 7.5 0 1 0-.5 5.5M19.5 5.5V10H15"/></svg></span></button></div>
+<script src="soft-light.js"></script><script src="material.js"></script><script src="caption.js"></script><script src="animation.js"></script></body></html>

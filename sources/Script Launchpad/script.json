@@ -1,0 +1,18 @@
+{
+  "intentInputTypes" : [
+
+  ],
+  "author" : null,
+  "icon" : "arkit",
+  "remoteResource" : null,
+  "description" : null,
+  "name" : "Script Launchpad",
+  "runInApp" : false,
+  "version" : "1.0.0",
+  "color" : "rgba(0, 198, 165,1)",
+  "localizedDescriptions" : null,
+  "localizedNames" : null,
+  "contributors" : [
+
+  ]
+}

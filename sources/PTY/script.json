@@ -1,0 +1,18 @@
+{
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "localizedNames" : null,
+  "runInApp" : false,
+  "color" : "rgba(0, 198, 165,1)",
+  "localizedDescriptions" : null,
+  "name" : "PTY",
+  "intentInputTypes" : [
+
+  ],
+  "author" : null,
+  "contributors" : [
+
+  ],
+  "icon" : "square.2.layers.3d.fill",
+  "description" : null
+}

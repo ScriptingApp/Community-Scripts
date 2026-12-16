@@ -1,0 +1,18 @@
+{
+  "intentInputTypes" : [
+
+  ],
+  "runInApp" : false,
+  "contributors" : [
+
+  ],
+  "color" : "rgba(0, 198, 165,1)",
+  "icon" : "eyedropper.halffull",
+  "author" : null,
+  "description" : null,
+  "remoteResource" : null,
+  "localizedNames" : null,
+  "localizedDescriptions" : null,
+  "name" : "颜色选择器",
+  "version" : "1.0.0"
+}

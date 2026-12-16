@@ -1,0 +1,17 @@
+{
+  "name": "BBplayer",
+  "icon": "play.rectangle.fill",
+  "color": "#111111",
+  "version": "1.1.0",
+  "runInApp": true,
+  "entry": "index.tsx",
+  "description": "BBplayer 沉浸式随机短视频播放器，支持 Scripting Home 标签自定义首页；单击暂停，双击心形反馈，上滑下一条，下滑上一条。",
+  "localizedNames": {
+    "zh": "BBplayer",
+    "zh-Hans": "BBplayer"
+  },
+  "localizedDescriptions": {
+    "zh": "BBplayer 随机短视频播放器，支持自定义 Home 首页；其余互动界面为演示占位。",
+    "zh-Hans": "BBplayer 随机短视频播放器，支持自定义 Home 首页；其余互动界面为演示占位。"
+  }
+}

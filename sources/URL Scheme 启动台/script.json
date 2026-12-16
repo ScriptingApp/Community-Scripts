@@ -1,0 +1,18 @@
+{
+  "contributors" : [
+
+  ],
+  "intentInputTypes" : [
+
+  ],
+  "version" : "1.0.0",
+  "remoteResource" : null,
+  "runInApp" : false,
+  "description" : null,
+  "localizedNames" : null,
+  "author" : null,
+  "localizedDescriptions" : null,
+  "name" : "URL Scheme 启动台",
+  "icon" : "list.bullet",
+  "color" : "rgba(0, 198, 165,1)"
+}

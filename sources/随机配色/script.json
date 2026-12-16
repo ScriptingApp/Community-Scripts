@@ -1,0 +1,18 @@
+{
+  "author" : null,
+  "localizedNames" : null,
+  "localizedDescriptions" : null,
+  "color" : "rgba(252, 124, 93,1)",
+  "icon" : "pencil.and.outline",
+  "intentInputTypes" : [
+
+  ],
+  "contributors" : [
+
+  ],
+  "remoteResource" : null,
+  "version" : "1.0.0",
+  "description" : null,
+  "name" : "随机配色",
+  "runInApp" : false
+}

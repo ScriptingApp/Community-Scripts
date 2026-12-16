@@ -1,0 +1,43 @@
+{
+  "remoteResource" : null,
+  "iconImage" : "",
+  "color" : "rgba(128, 138, 148,1)",
+  "localizedDescriptions" : {
+    "pt" : "",
+    "fr" : "",
+    "it" : "",
+    "ru" : "",
+    "en" : "",
+    "de" : "",
+    "es" : "",
+    "zh" : "",
+    "ja" : ""
+  },
+  "intentInputTypes" : [
+
+  ],
+  "description" : "",
+  "name" : "Vercel Panel",
+  "contributors" : [
+
+  ],
+  "localizedNames" : {
+    "de" : "",
+    "en" : "",
+    "pt" : "",
+    "ja" : "",
+    "ru" : "",
+    "it" : "",
+    "es" : "",
+    "zh" : "",
+    "fr" : ""
+  },
+  "runInApp" : false,
+  "version" : "",
+  "author" : {
+    "email" : null,
+    "name" : "001",
+    "homepage" : "https:\/\/github.com\/001ProMax"
+  },
+  "icon" : "bolt.fill"
+}
