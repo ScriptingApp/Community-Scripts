@@ -168,12 +168,12 @@ db → 根据 `DatabaseResourceOwners[key]` 取得对应数据库连接
 
 当前完整重置：
 
-- 删除下载文件夹；
+- 关闭 RSD 会话，保留已下载完成的安装包；
 - 清理 `ResettableResources` 中的 Storage、Keychain、图标表、TestFlight 目录表和下载材料表资源；
 - 重建默认配置；
 - 保留 `db_apps_card_cache` 卡片缓存；
 - 保留 `db_apps_version_cache` 与 `db_apps_tv_version_history_cache` 版本历史；
-- 保持当前提示和退出方式。
+- 保留 iCloud 配置存档；确认文案说明清理和保留的范围，成功后退出当前脚本。
 
 未来如果出现独立的“清空历史版本”业务，才通过：
 

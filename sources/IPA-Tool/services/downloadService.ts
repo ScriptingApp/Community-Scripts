@@ -19,12 +19,13 @@ import { sendNotification } from "../utils";
 import { AppConfig, onConfigChange } from "../constants/AppConfig";
 import { testFlightOutput } from "./testFlightDownload";
 import { downloadTaskKey, ipaPath, packageKey, zipFileName, zipPath } from "../utils/downloadPaths";
-import { hasTestFlightBuild, isTestFlightPackage } from "../utils/testFlightPackage";
+import { invalidateStartupDownloadDirectory } from "../utils/downloadDirectory";
+import { hasScannedTestFlightBuild, hasTestFlightBuild, isTestFlightPackage } from "../utils/testFlightPackage";
 import { loadStoreAuthorization, removeTaskMaterials, type StoreAuthorization } from "./downloadMaterials";
-import { tr } from "../localization"
-import { displayError } from "../localization/feedback"
-import { notifyNativeInstallComplete } from "./install/events"
-import type { StreamSource } from "./install/streaming/run"
+import { tr } from "../localization";
+import { displayError } from "../localization/feedback";
+import { notifyNativeInstallComplete } from "./install/events";
+import type { StreamSource } from "./install/streaming/run";
 
 export const downloadManager = new DownloadManager(AppConfig.download);
 
@@ -52,20 +53,13 @@ export const startDownload = (
 ) => {
   assertDownloadTaskAvailable(id);
   const task = downloadManager.findTaskById(id);
-  if (task?.status === "deleted") {
-    if (!isRun) return task;
-    throw new Error(tr("下载任务正在清理，请稍后重试"));
-  }
+  if (task?.status === "deleted" && !isRun) return task;
+  if (task?.status === "deleted") throw new Error(tr("下载任务正在清理，请稍后重试"));
   if (task && finishingDownloads.has(id)) return task;
   if (task) return task.start(isRun);
   let storeAuthorization: StoreAuthorization | undefined;
   const stream = down.installMode === "stream";
   const expectedDown = stream || down.tf ? down : undefined;
-
-  const handleStatusChange = (status: DownloadStatus) => {
-    if (status === "completed" || removingTasks.has(id)) return;
-    setAppStatus(id, status, undefined, expectedDown);
-  };
 
   const handleRemove = () => {
     if (!stream) void clearFinishedMaterials(down);
@@ -93,6 +87,7 @@ export const startDownload = (
       sendNotification("downloadSuccess", tr("{0} 下载完成 ✅", task.name.replace("zip", "ipa")));
       setAppStatus(id, "completed", undefined, down.tf ? down : undefined);
       if (down.tf) notifyAppsFilesChanged();
+      else invalidateStartupDownloadDirectory();
       downloadManager.releaseTask(task);
     } catch (e) {
       if (removingTasks.has(id)) return;
@@ -120,20 +115,27 @@ export const startDownload = (
   });
 
   return created
-    .onProgress(progress => {
-      setProgress(id, progress);
-    })
-    .onStatusChange(handleStatusChange)
-    .onRemove(handleRemove)
-    .onFailed((status, error) => {
+    .onNotification(event => {
       if (removingTasks.has(id)) return;
-      if (status === "failed" || status === "interrupted") {
-        const errorMessage = error.message || String(error);
-        setAppStatus(id, status, errorMessage, expectedDown);
-        const message = stream ? displayError(error, "安装失败，请重试") : displayError(error, "下载或授权失败，请重试");
-        sendNotification("downloadFailed", `${message} ❌`);
+      if (event.kind === "progress") {
+        setProgress(id, event.value);
+        return;
       }
+      const { status } = event;
+      if (status === "completed") return;
+      if (event.kind === "status" ||
+          (event.kind === "failed" && status !== "failed" && status !== "interrupted")) {
+        setAppStatus(id, status, undefined, expectedDown);
+        return;
+      }
+      const { error } = event;
+      const detail = error && typeof error === "object" && "message" in error ? error.message : error;
+      setAppStatus(id, status, String(detail || error), expectedDown);
+      if (event.kind === "paused") return;
+      const message = stream ? displayError(error, "安装失败，请重试") : displayError(error, "下载或授权失败，请重试");
+      sendNotification("downloadFailed", `${message} ❌`);
     })
+    .onRemove(handleRemove)
     .onFinally(handleFinally)
     .start(isRun);
 };
@@ -179,7 +181,7 @@ const removeDownloadItem = async (item: DownloadListActionItem, down?: DownloadT
     if (output === path && item.fileStamp && appFileStamp(output) !== item.fileStamp)
       throw new Error(tr("文件已在确认期间改变，未删除替换后的安装包"));
     const ownsOutput = down?.tf ? await hasTestFlightBuild(down, output) :
-      item.tf ? await hasTestFlightBuild({ ...item, id: item.appId, name: "", folder: "" }, output)
+      item.tf ? await hasScannedTestFlightBuild({ ...item, tfAppId: item.appId }, output)
         : !isTestFlightPackage(output);
     if (ownsOutput) {
       if (output === path && item.fileStamp && appFileStamp(output) !== item.fileStamp)

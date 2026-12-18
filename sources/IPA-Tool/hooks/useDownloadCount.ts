@@ -1,13 +1,11 @@
+import { useState } from "scripting"
 import { isTestFlightRestorePending, useAppsHook } from "./useAppsState"
 import type { DownloadTaskDown, DownloadTasksState, DownloadTaskState } from "./useAppsState"
 import type { DownloadStatus } from "../modules/download"
 
 export type DownloadTaskItem = DownloadTaskState & { down: DownloadTaskDown }
 
-const taskStatuses: DownloadStatus[] = ["fetching", "downloading", "installing", "completed", "cancelled", "queued", "failed", "interrupted", "paused"]
-
-const getDownloadOrder = (task: DownloadTaskItem) =>
-  task.downloadOrder ?? Number.MAX_SAFE_INTEGER
+const taskStatuses = new Set<DownloadStatus>(["fetching", "downloading", "installing", "completed", "cancelled", "queued", "failed", "interrupted", "paused"])
 
 const isDownloadTask = (task: DownloadTaskState): task is DownloadTaskItem => !!task.down?.id
 
@@ -17,15 +15,17 @@ const activeDownloadCount = (state: DownloadTasksState) =>
 
 export const useActiveDownloadCount = () => useAppsHook.useSelector(activeDownloadCount)
 
-export const useDownloadCount = () => {
-  const [appsState] = useAppsHook()
+const createDownloadTaskSelector = () => {
+  let current: DownloadTaskItem[] = []
+  return (state: DownloadTasksState) => {
+    const next = Object.values(state).filter((task): task is DownloadTaskItem =>
+      isDownloadTask(task) && taskStatuses.has(task.status) && !isTestFlightRestorePending(task.down)).reverse()
+    if (current.length !== next.length || next.some((task, index) => task !== current[index])) current = next
+    return current
+  }
+}
 
-  const downTask: DownloadTaskItem[] = []
-  Object.values(appsState).forEach(task => {
-    isDownloadTask(task) && taskStatuses.includes(task.status) &&
-      !isTestFlightRestorePending(task.down) && downTask.unshift(task)
-  })
-  downTask.sort((a, b) => getDownloadOrder(a) - getDownloadOrder(b))
-
-  return { downTask }
+export const useDownloadTasks = () => {
+  const [selectTasks] = useState(createDownloadTaskSelector)
+  return useAppsHook.useSelector(selectTasks)
 }

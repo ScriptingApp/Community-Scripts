@@ -13,6 +13,7 @@ interface ConfigItemProps {
   description?: string;
   children: JSX.Element;
   showSeparator?: boolean;
+  hidden?: boolean;
 }
 
 // 组件内部样式配置
@@ -48,9 +49,10 @@ export const ConfigItem = ({
   description,
   children,
   showSeparator = true,
+  hidden = false,
 }: ConfigItemProps) => {
   return (
-    <VStack spacing={0} {...styles.container}>
+    <VStack spacing={0} {...styles.container} hidden={hidden} accessibilityHidden={hidden}>
       <HStack {...styles.row}>
         <VStack {...styles.labelContainer}>
           <AnimText {...styles.labelText}>{title}</AnimText>

@@ -1,14 +1,20 @@
-import { EmptyView, HStack, ProgressView, Spacer, useRef } from "scripting"
+import { EmptyView, HStack, ProgressView, Spacer, Text, VStack, useMemo, useRef } from "scripting"
 import { makeAppIconAccentColor } from "../../../components/AppIconStyle"
 import { useProgress } from "../../../hooks/useAppsState"
-import { formatSize } from "../../../utils"
-import { AnimText } from "../../../components/AnimText"
+import { formatCompactSize } from "../../../utils/formatSize"
 import { tr } from "../../../localization"
 import { displayError } from "../../../localization/feedback"
 
-const tintColor = (colors?: RGBAColor[]) => makeAppIconAccentColor(colors, 1, "systemBlue")
-const formatCompactSize = (size: number) =>
-  formatSize(size).replace(/\s+/g, "").replace(/([KMGTP])B$/, "$1")
+const detailStyle = { font: "footnote", foregroundStyle: "secondaryLabel", lineLimit: 1 } as const
+const speedSampleInterval = 1_000
+type TransferSample = { time: number; bytes: number; speed: number }
+
+const sampleTransfer = (previous: TransferSample | null, bytes: number, time: number): TransferSample => {
+  if (!previous || bytes < previous.bytes) return { time, bytes, speed: 0 }
+  const elapsed = time - previous.time
+  if (elapsed <= 0 || bytes === previous.bytes || (previous.speed > 0 && elapsed < speedSampleInterval)) return previous
+  return { time, bytes, speed: (bytes - previous.bytes) * 1000 / elapsed }
+}
 
 export default function DownloadProgress({
   id,
@@ -16,66 +22,42 @@ export default function DownloadProgress({
   installMode,
   errorMessage,
   dominantColors,
+  shouldRefreshProgress,
 }: {
   id: string
   status: string
   installMode?: "stream"
   errorMessage?: string
-  dominantColors?: RGBAColor[]
+  dominantColors: RGBAColor[]
+  shouldRefreshProgress?: () => boolean
 }) {
-  const progress = useProgress(id, status)
-  const data = useRef({ time: Date.now(), size: 0, speed: "0B/s" })
+  const { downloaded, total } = useProgress(id, status, 100, shouldRefreshProgress)
+  const sample = useRef<TransferSample | null>(null)
+  const tint = useMemo(() => makeAppIconAccentColor(dominantColors), [dominantColors])
+  sample.current = status === "downloading" ? sampleTransfer(sample.current, downloaded, Date.now()) : null
 
-  if (status === "interrupted") return <AnimText foregroundStyle="secondaryLabel" lineLimit={1}>
-    {displayError(errorMessage, "已中断")}
-  </AnimText>
-  if (status === "paused") return <AnimText foregroundStyle="secondaryLabel" lineLimit={1}>{tr("已暂停")}</AnimText>
+  if (status === "paused" && !errorMessage) return <Text {...detailStyle}>{tr("已暂停")}</Text>
   if (status === "cancelled" && installMode === "stream")
-    return <AnimText foregroundStyle="secondaryLabel" lineLimit={1}>{tr("安装已取消")}</AnimText>
-  if (status === "installing") return <AnimText lineLimit={1}>{tr("正在安装")}</AnimText>
-  if (!progress) return <EmptyView />
-  const { downloaded, total } = progress
-  const diff = Date.now() - data.current.time
-  if (status !== "downloading") {
-    data.current.speed = "0B/s"
-  } else if (diff >= 1000) {
-    data.current.speed = `${formatCompactSize(
-      ((downloaded - data.current.size) / diff) * 1000
-    )}/s`
-    data.current.time = Date.now()
-    data.current.size = downloaded
-  }
-
+    return <Text {...detailStyle}>{tr("安装已取消")}</Text>
+  if (status === "installing") return <Text {...detailStyle}>{tr("正在安装")}</Text>
+  const error = status === "interrupted" ? displayError(errorMessage, "已中断")
+    : status === "failed" || status === "paused" ? displayError(errorMessage, "下载失败") : undefined
+  const size = `${formatCompactSize(downloaded)} / ${total > 0 ? formatCompactSize(total) : "—"}`
+  const speed = `${formatCompactSize(sample.current?.speed ?? 0)}/s`
 
   return (
-    <ProgressView
-      value={downloaded}
-      total={total}
-      title={tr("任务进度")}
-      label={<EmptyView />}
-      currentValueLabel={
-        <HStack alignment={"center"}>
-          {status === "failed" ? (
-            <AnimText
-              foregroundStyle="systemRed"
-              lineLimit={1}
-              truncationMode="tail"
-            >
-              {displayError(errorMessage, "下载失败")}
-            </AnimText>
-          ) : (
-            <>
-              <AnimText anim="numericTextCountsUp">
-                {formatCompactSize(downloaded)}/{formatCompactSize(total)}
-              </AnimText>
-              <Spacer />
-              <AnimText anim="numericTextCountsUp">{data.current.speed}</AnimText>
-            </>
-          )}
+    <VStack alignment="leading" spacing={3}>
+      <ProgressView title={tr("任务进度")} value={total > 0 ? downloaded : 0} total={total || 1}
+        progressViewStyle="linear" label={<EmptyView />} tint={tint} />
+      {error ? (
+        <Text {...detailStyle} foregroundStyle="systemRed" truncationMode="tail">{error}</Text>
+      ) : (
+        <HStack spacing={4}>
+          <Text {...detailStyle} monospacedDigit>{size}</Text>
+          <Spacer />
+          <Text {...detailStyle} monospacedDigit>{speed}</Text>
         </HStack>
-      }
-      progressViewStyle="linear"
-      tint={tintColor(dominantColors)}
-    />
+      )}
+    </VStack>
   )
 }

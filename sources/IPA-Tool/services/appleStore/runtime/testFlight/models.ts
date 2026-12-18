@@ -185,11 +185,12 @@ export const parseDownload = (value: unknown, guid: string, environment: TestFli
   const descriptor = { ...data, ...record(record(data.packages).full) }
   const { url, sinf, dpInfo, iTunesMetadata } = descriptor
   const totalSize = size(descriptor.packageSizeBytes ?? descriptor.packageSize)
+  const direct = environment === "default" || (environment === "mac" && dpInfo === null)
   const decryptInfo = typeof dpInfo === "string" && dpInfo &&
     /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/.test(dpInfo) ? dpInfo : null
   if (typeof url !== "string" || !/^https:\/\//i.test(url) || /[\\\u0000-\u0020\u007f]/.test(url) ||
       typeof sinf !== "string" || !sinf.trim() ||
-      (environment !== "default" && !decryptInfo) ||
+      (!direct && !decryptInfo) ||
       !totalSize)
     throw new Error(tr("TestFlight 下载响应缺少有效授权描述"))
   const parsedURL = new URL(url)
@@ -197,7 +198,7 @@ export const parseDownload = (value: unknown, guid: string, environment: TestFli
     throw new Error(tr("TestFlight 下载地址无效"))
   const metadata = record(iTunesMetadata)
   return {
-    url, totalSize, dpInfo: environment === "default" ? null : decryptInfo, guid, sinf,
+    url, totalSize, dpInfo: direct ? null : decryptInfo, guid, sinf,
     ...(Object.keys(metadata).length ? { iTunesMetadata: metadata } : {}),
   }
 }

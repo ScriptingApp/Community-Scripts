@@ -38,8 +38,7 @@ export const testFlightIdentityFromInfo = (info: Record<string, unknown>, metada
 export const scannedTestFlightFingerprint = (file: Omit<TestFlightPackageIdentity, "id"> & { tfAppId?: string }) =>
   testFlightFingerprint({ ...file, id: file.tfAppId })
 
-export const hasTestFlightBuild = async (down: Parameters<typeof ipaPath>[0], path = ipaPath(down)) => {
-  const fingerprint = taskTestFlightFingerprint(down)
+const matchesTestFlightFingerprint = async (path: string, fingerprint?: string) => {
   if (!fingerprint || !FileManager.existsSync(path)) return false
   try {
     const archive = Archive.openForMode(path, "read")
@@ -50,3 +49,9 @@ export const hasTestFlightBuild = async (down: Parameters<typeof ipaPath>[0], pa
     return false
   }
 }
+
+export const hasTestFlightBuild = (down: Parameters<typeof ipaPath>[0], path = ipaPath(down)) =>
+  matchesTestFlightFingerprint(path, taskTestFlightFingerprint(down))
+
+export const hasScannedTestFlightBuild = (file: Parameters<typeof scannedTestFlightFingerprint>[0], path: string) =>
+  matchesTestFlightFingerprint(path, scannedTestFlightFingerprint(file))

@@ -1,16 +1,20 @@
-import { EmptyView, HStack, Image, ProgressView, Text, VStack, useEffect, useState, type Color } from "scripting";
+import { EmptyView, HStack, Image, ProgressView, Text, VStack, useEffect, useState } from "scripting";
+import { makeAppIconAccentColor } from "../../../../components/AppIconStyle";
+import { useCachedAppIconColors } from "../../../../hooks/useCachedAppIcon";
 import { formatSize } from "../../../../utils";
 import type { RSDInstallState } from "../../hooks/useRSDInstall";
-import { tr } from "../../../../localization"
-import { displayInstallError } from "../../../../localization/feedback"
+import { tr } from "../../../../localization";
+import { displayInstallError } from "../../../../localization/feedback";
 
 const successTint = { light: "#1F7A35", dark: "systemGreen" } as const;
 
-export default function InstallSheetProgress({ appName, state, tint }: {
+export default function InstallSheetProgress({ appName, state, accentIconUrl }: {
   appName: string;
   state: RSDInstallState;
-  tint: Color;
+  accentIconUrl?: string;
 }) {
+  const colors = useCachedAppIconColors(accentIconUrl);
+  const tint = colors.length ? makeAppIconAccentColor(colors) : "systemBlue";
   const { upload, install, result } = state;
   const complete = result?.status === "complete";
   const [completion, setCompletion] = useState<"progress" | "label" | "centered">("progress");

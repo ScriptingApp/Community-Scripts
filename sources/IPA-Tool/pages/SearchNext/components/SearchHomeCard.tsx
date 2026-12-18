@@ -1,4 +1,4 @@
-import { Button, Capsule, FlowLayout, HStack, Spacer, Text, VStack, useRef } from "scripting"
+import { Button, Capsule, FlowLayout, HStack, ScrollView, Spacer, Text, VStack, useRef } from "scripting"
 import EmptyState from "../../../components/EmptyState"
 import type { useSearchHistory } from "../hooks/useSearchHistory"
 import QuickSwitchAccountMenu from "./QuickSwitchAccountMenu"
@@ -42,22 +42,25 @@ function SearchHistory({ history, items, onSelectHistory }: Pick<Props, "onSelec
           buttonStyle="borderless" font="footnote" fontWeight="medium" foregroundStyle="secondaryLabel"
           frame={{ minWidth: 44, minHeight: 44 }} />
       </HStack>
-      <FlowLayout spacing={10} frame={{ maxWidth: "infinity", alignment: "leading" }}>
-        {items.map(item => (
-          <VStack key={item.id} spacing={0}
-            contentShape={{ kind: "contextMenuPreview", shape: "capsule" }}
-            contextMenu={{
-              preview: <HistoryChipLabel query={item.query} />,
-              menuItems: <Button title={tr("删除")} systemImage="trash" role="destructive"
-                action={() => history.remove(item.query)} />,
-            }}>
-            <Button action={() => onSelectHistory(item.query)} buttonStyle="plain"
-              accessibilityLabel={tr("搜索 {0}", item.query)} accessibilityHint={tr("长按可删除这条记录")}>
-              <HistoryChipLabel query={item.query} />
-            </Button>
-          </VStack>
-        ))}
-      </FlowLayout>
+      <ScrollView axes="vertical" scrollDismissesKeyboard="immediately" scrollBounceBehavior="always"
+        frame={{ maxHeight: "infinity" }}>
+        <FlowLayout spacing={10} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+          {items.map(item => (
+            <VStack key={item.id} spacing={0}
+              contentShape={{ kind: "contextMenuPreview", shape: "capsule" }}
+              contextMenu={{
+                preview: <HistoryChipLabel query={item.query} />,
+                menuItems: <Button title={tr("删除")} systemImage="trash" role="destructive"
+                  action={() => history.remove(item.query)} />,
+              }}>
+              <Button action={() => onSelectHistory(item.query)} buttonStyle="plain"
+                accessibilityLabel={tr("搜索 {0}", item.query)} accessibilityHint={tr("长按可删除这条记录")}>
+                <HistoryChipLabel query={item.query} />
+              </Button>
+            </VStack>
+          ))}
+        </FlowLayout>
+      </ScrollView>
     </VStack>
   )
 }

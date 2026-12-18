@@ -1,5 +1,5 @@
 import { EnvironmentValuesReader, Image, RoundedRectangle } from "scripting"
-import { pageBackground } from "../../../../components/EditableGlassListPipeline/PageBackground"
+import { pageBackground } from "../../../../components/PageBackground"
 import { getAccountGlass } from "../../accountGlass"
 
 const capInsets = { top: 20, bottom: 20, leading: 20, trailing: 20 }

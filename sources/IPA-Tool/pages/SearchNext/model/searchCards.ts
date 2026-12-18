@@ -1,12 +1,12 @@
 import type { Store } from "../../../constants/Platform"
-import type { AppSearchResponse, AppSearchSuccess } from "../../../types/appStore"
+import type { AppSearchResponse } from "../../../types/appStore"
 
 const maxAnimatedSkeletons = 7
 const skeletonIntervalMs = 80
 const wait = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms))
 
 const createSearchCard = (
-  id: string, store: Store, isWaiting: () => boolean, app?: AppSearchResponse, requestedVersion?: string,
+  id: string, store: Store, app?: AppSearchResponse, requestedVersion?: string,
 ) => {
   const listeners = new Set<(app: AppSearchResponse) => void>()
 
@@ -14,7 +14,6 @@ const createSearchCard = (
     id,
     store,
     requestedVersion,
-    isWaiting,
     get app() { return app },
     resolve: (result: AppSearchResponse) => {
       app = result
@@ -28,7 +27,26 @@ const createSearchCard = (
 }
 
 export type SearchCard = ReturnType<typeof createSearchCard>
-export type SearchVersionTarget = { app: AppSearchSuccess; store: Store }
+
+export const createSearchResultItems = () => {
+  let value: SearchCard[] = []
+  let listener: ((cards: SearchCard[]) => void) | undefined
+  return {
+    get value() { return value },
+    setValue: (cards: SearchCard[]) => {
+      value = cards
+      listener?.(cards)
+    },
+    subscribe: (render: (cards: SearchCard[]) => void) => {
+      listener = render
+      return () => {
+        if (listener === render) listener = undefined
+      }
+    },
+  }
+}
+
+export type SearchResultItems = ReturnType<typeof createSearchResultItems>
 
 export const presentSearchCards = async ({
   token, store, count, results, isCurrent, showCards, requestedVersion,
@@ -42,9 +60,6 @@ export const presentSearchCards = async ({
   requestedVersion?: string
 }) => {
   const cardId = (index: number) => `search-${token}-${index}`
-  let received = false
-  const response = results.finally(() => { received = true })
-  const isWaiting = () => !received && isCurrent()
   let cards: SearchCard[] = []
 
   const addSkeletons = async (): Promise<void> => {
@@ -53,20 +68,20 @@ export const presentSearchCards = async ({
     const start = cards.length
     const end = start < maxAnimatedSkeletons ? start + 1 : count
     cards = [...cards, ...Array.from({ length: end - start }, (_, index) =>
-      createSearchCard(cardId(start + index), store, isWaiting, undefined, requestedVersion))]
+      createSearchCard(cardId(start + index), store, undefined, requestedVersion))]
     const entrance = showCards(cards)
     if (cards.length === count) return entrance
     await Promise.all([entrance, wait(skeletonIntervalMs).then(addSkeletons)])
   }
 
-  const [apps] = await Promise.all([response, addSkeletons()])
+  const [apps] = await Promise.all([results, addSkeletons()])
   if (!isCurrent()) return
   await wait(0)
   if (!isCurrent()) return
 
   const nextCards = apps.map((app, index) => {
     const card = cards[index]
-    if (!card) return createSearchCard(cardId(index), store, isWaiting, app, requestedVersion)
+    if (!card) return createSearchCard(cardId(index), store, app, requestedVersion)
     card.resolve(app)
     return card
   })

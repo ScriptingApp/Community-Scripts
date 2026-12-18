@@ -1,56 +1,79 @@
-import { HStack, Spacer, useMemo } from "scripting";
+import { Button, HStack, Spacer, Text, useMemo, VStack, type CommonViewProps } from "scripting";
 import type { MergedItem } from "../hooks/useDownloadItems";
 import { AppConfig } from "../../../constants/AppConfig";
-import { useCachedAppIcon } from "../../../hooks";
-import AppIcon from "./AppIcon";
-import DownloadingInfo from "./DownloadingInfo";
-import CompletedInfo from "./CompletedInfo";
+import { AppIconAccentBackground } from "../../../components/AppIconStyle";
+import { getProgress } from "../../../hooks/useAppsState";
+import { useCachedAppIconColors } from "../../../hooks/useCachedAppIcon";
+import { tr } from "../../../localization";
+import { formatSize } from "../../../utils/formatSize";
+import AppIcon, { getDownloadIconUrl } from "./AppIcon";
+import DownloadProgress from "./DownloadProgressBar";
 import PlayPauseButton from "./PlayPauseButton";
 import TestFlightDeviceIcons from "./TestFlightDeviceIcons";
+import { passiveGlassCardStyleProps } from "../../../components/GlassCardStyle";
 
-export default function DownloadRow({ item, onInstall }: {
+const cardHeight = 104;
+const cardFrame = { ...passiveGlassCardStyleProps.frame, minHeight: cardHeight, maxHeight: cardHeight };
+const detailStyle = { font: "footnote", foregroundStyle: "secondaryLabel", lineLimit: 1, truncationMode: "tail" } as const;
+
+export default function DownloadRow({ item, labels, insets, onInstall, onDelete, onDecrypt, onExport, shouldRefreshProgress }: {
   item: MergedItem;
+  labels: { delete: string; decrypt: string; exportIPA: string };
+  insets?: CommonViewProps["listRowInsets"];
   onInstall: (item: MergedItem) => void;
+  onDelete: (items: MergedItem[]) => Promise<void>;
+  onDecrypt: (item: MergedItem) => Promise<void>;
+  onExport: (item: MergedItem) => Promise<void>;
+  shouldRefreshProgress: () => boolean;
 }) {
   const isCompleted = item.status === "completed";
-  const appIconAccent = AppConfig.appearance.appIconAccent;
-  const iconUrl = item.icon?.startsWith("http") ? item.icon : null;
-  const appIcon = useCachedAppIcon(iconUrl);
-  const accentColors = appIconAccent ? appIcon.dominantColors : [];
-  const accentColorKey = accentColors.map(color => color.hex).join(",");
-
-  return useMemo(
-    () => (
-      <HStack
-        key={item.id}
-        padding={true}
-        spacing={16}
-        background={appIconAccent ? appIcon.background : undefined}
-        overlay={!isCompleted && item.tf && item.tfEnvironment?.some(device => device !== "default") ? {
-          alignment: "bottomTrailing",
-          content: <HStack padding={{ trailing: 16, bottom: 4 }} allowsHitTesting={false}>
-            <TestFlightDeviceIcons devices={item.tfEnvironment} />
-          </HStack>,
-        } : undefined}
+  const colors = useCachedAppIconColors(AppConfig.appearance.appIconAccent ? getDownloadIconUrl(item.icon) : undefined);
+  return useMemo(() => {
+    const version = item.displayVersion && `v${item.displayVersion}${item.buildNumber ? ` (${item.buildNumber})` : ""}`;
+    const devices = item.tf && !item.tfEnvironment?.includes("default") ? item.tfEnvironment : undefined;
+    const size = isCompleted ? formatSize(item.size || getProgress(item.taskKey).total) : "";
+    return (
+      <VStack
+        {...passiveGlassCardStyleProps}
+        frame={cardFrame}
+        tag={item.id}
+        listRowInsets={insets}
+        listRowBackground={<></>}
+        listRowSeparator="hidden"
+        trailingSwipeActions={{ actions: [
+          <Button key="delete" title="" systemImage="trash" tint="red"
+            accessibilityLabel={labels.delete} action={() => onDelete([item])} />,
+          ...(isCompleted ? [
+            <Button key="decrypt" title="" systemImage="lock.open" tint="systemIndigo"
+              accessibilityLabel={labels.decrypt} action={() => onDecrypt(item)} />,
+            <Button key="export" title="" systemImage="square.and.arrow.up"
+              tint={{ light: "rgba(0,0,0,0.04)", dark: "rgba(255,255,255,0.18)" }}
+              accessibilityLabel={labels.exportIPA} action={() => onExport(item)} />,
+          ] : []),
+        ] }}
       >
-        <AppIcon icon={item.icon} appIcon={appIcon} tf={item.tf} />
-        <Spacer />
-        {isCompleted ? (
-          <CompletedInfo item={item} />
-        ) : (
-          <DownloadingInfo item={item} dominantColors={accentColors} />
-        )}
-        <Spacer />
-        <PlayPauseButton item={item} dominantColors={accentColors} onInstall={onInstall} />
-      </HStack>
-    ),
-    [
-      item,
-      onInstall,
-      appIconAccent,
-      appIcon.image,
-      appIcon.background,
-      accentColorKey,
-    ]
-  );
+        <HStack padding={true} spacing={12} background={colors.length ? <AppIconAccentBackground colors={colors} /> : undefined}>
+          <AppIcon icon={item.icon} tf={item.tf} />
+          <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" }}>
+            <HStack spacing={4}>
+              <Text font="body" lineLimit={1} truncationMode="tail">{item.name}</Text>
+              {version ? <Text {...detailStyle}>{version}</Text> : null}
+              <Spacer />
+            </HStack>
+            {!isCompleted ? (
+              <DownloadProgress id={item.taskKey} status={item.status} installMode={item.installMode}
+                errorMessage={item.errorMessage} dominantColors={colors} shouldRefreshProgress={shouldRefreshProgress} />
+            ) : devices?.length ? (
+              <HStack spacing={6}>
+                <TestFlightDeviceIcons devices={devices} />
+                <Text {...detailStyle}>{size}</Text>
+              </HStack>
+            ) : <Text {...detailStyle}>{`${tr("安装包")} ${size}`}</Text>}
+            {item.accountEmail ? <Text {...detailStyle}>{tr("账号")}{item.accountEmail}</Text> : null}
+          </VStack>
+          <PlayPauseButton item={item} dominantColors={colors} onInstall={onInstall} />
+        </HStack>
+      </VStack>
+    );
+  }, [item, labels, insets, onInstall, onDelete, onDecrypt, onExport, colors, isCompleted, shouldRefreshProgress]);
 }

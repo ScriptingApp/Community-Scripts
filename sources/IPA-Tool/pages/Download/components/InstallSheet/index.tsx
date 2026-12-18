@@ -1,9 +1,9 @@
 import { GeometryReader, ScrollView, VStack } from "scripting";
 import { AppConfig } from "../../../../constants/AppConfig";
-import { useCachedAppIcon } from "../../../../hooks";
 import { useRSDInstall, type RSDInstallRequest, type RSDInstallState } from "../../hooks/useRSDInstall";
 import InstallSheetHeader, { type InstallSheetApp } from "./InstallSheetHeader";
 import InstallSheetProgress from "./InstallSheetProgress";
+import { getDownloadIconUrl } from "../AppIcon";
 
 const topInset = 24;
 const horizontalInset = 24;
@@ -13,8 +13,7 @@ export function InstallSheetContent({ item, state }: {
   item: InstallSheetApp;
   state: RSDInstallState;
 }) {
-  const appIcon = useCachedAppIcon(item.icon?.startsWith("http") ? item.icon : null);
-  const tint = (AppConfig.appearance.appIconAccent ? appIcon.accentColor : undefined) ?? "systemBlue";
+  const accentIconUrl = AppConfig.appearance.appIconAccent ? getDownloadIconUrl(item.icon) : undefined;
   return (
     <GeometryReader presentationDetents={[220, "large"]} presentationDragIndicator="visible">
       {geometry => (
@@ -27,12 +26,11 @@ export function InstallSheetContent({ item, state }: {
           >
             <InstallSheetHeader
               item={item}
-              appIcon={appIcon}
               complete={state.result?.status === "complete"}
               width={Math.max(0, geometry.size.width - 2 * horizontalInset)}
               centerY={Math.max(54, geometry.size.height / 2 - topInset - completionCaptionSpace)}
             />
-            <InstallSheetProgress appName={item.name} state={state} tint={tint} />
+            <InstallSheetProgress appName={item.name} state={state} accentIconUrl={accentIconUrl} />
           </VStack>
         </ScrollView>
       )}

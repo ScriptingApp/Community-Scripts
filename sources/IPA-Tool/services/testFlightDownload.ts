@@ -3,7 +3,7 @@ import { downloadCleanupReady, type DownloadTaskDown } from "../hooks/useAppsSta
 import { downloadMaterials } from "../modules/DownloadMaterials"
 import type { DownloadOutput } from "../modules/download"
 import { ipaPath } from "../utils/downloadPaths"
-import { isDefaultTestFlightTask } from "../utils/testFlightIdentity"
+import { taskTestFlightEnvironment } from "../utils/testFlightIdentity"
 import { readDownloadGuid } from "./appleStore/runtime/testFlight/device"
 import { recoverTestFlightOffset } from "./appleStore/runtime/testFlight/resume"
 import { authorizeApp } from "./tool/ipa"
@@ -74,7 +74,9 @@ const prepareOutput = async (
   const write = async (data: Data) => {
     if (data.size) await FileManager.appendData(path, data)
   }
-  const writer = isDefaultTestFlightTask(down)
+  const environment = taskTestFlightEnvironment(down.tfEnvironment)
+  const direct = environment === "default" || (environment === "mac" && dpInfo === null)
+  const writer = direct
     ? directWriter(path, totalSize, write)
     : await decryptingWriter(path, { dpInfo, url, totalSize }, signal, write)
   let keepPartial = true

@@ -19,7 +19,7 @@ function GlassTag({
       foregroundStyle={style}
       padding={{ horizontal: 8, vertical: 4 }}
       glassEffect={{
-        glass: UIGlass.clear().interactive(true),
+        glass: UIGlass.clear(),
         shape: "buttonBorder"
       }}
       truncationMode="tail"

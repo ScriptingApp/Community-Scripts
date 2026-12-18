@@ -6,6 +6,7 @@ import { getAuthStateSnapshot } from "./useAuth"
 import { switchTab, Tab } from "./useTabs"
 import { tr } from "../localization"
 import { displayError } from "../localization/feedback"
+import { ensureDevicePairing } from "../components/DevicePairing/pairingPrompt"
 
 type StartDownloadOptions = {
   onBeforeDownload?: () => void
@@ -22,7 +23,11 @@ export const useStartAppDownload = () => {
       return
     }
     try {
-      if (await requestStoreDownload(request, options?.onBeforeDownload)) options?.onSuccess?.()
+      const started = await requestStoreDownload(request, {
+        canStart: ensureDevicePairing,
+        onBeforeDownload: options?.onBeforeDownload,
+      })
+      if (started) options?.onSuccess?.()
     } catch (error) {
       const failure = error instanceof Error ? error : new Error(String(error))
       if (options?.onError) options.onError(failure)

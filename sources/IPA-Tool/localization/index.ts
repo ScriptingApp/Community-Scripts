@@ -64,6 +64,8 @@ export const setLanguagePreference = (next: LanguagePreference): boolean => {
 
 export type MessageKey = keyof typeof messages
 
+export const freePriceLabels: readonly string[] = ["免费", ...messages["免费"]]
+
 export const tr = (message: MessageKey, ...args: unknown[]): string => {
   const language = getAppLanguage()
   const text = language === "zh-Hans" ? message : messages[message][language === "zh-Hant" ? 0 : 1]

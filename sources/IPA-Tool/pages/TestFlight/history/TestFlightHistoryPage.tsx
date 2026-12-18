@@ -15,7 +15,7 @@ import {
   type VirtualNode,
 } from "scripting"
 import { makeAppIconBackgroundTintColor, pickAppIconBackgroundColor } from "../../../components/AppIconStyle"
-import { PageBackground } from "../../../components/EditableGlassListPipeline"
+import { PageBackground } from "../../../components/PageBackground"
 import { AppConfig } from "../../../constants/AppConfig"
 import { useCachedAppIcon } from "../../../hooks/useCachedAppIcon"
 import type { TestFlightApp } from "../../../services/api/testFlight"

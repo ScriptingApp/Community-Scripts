@@ -61,12 +61,13 @@ export class SapSignerSession {
     this.state = "initializing"
     this.initializationPromise = (async () => {
       const server = startSignerServer()
-      const web = new WebViewController()
       this.server = server
-      this.web = web
 
       try {
+        const web = new WebViewController()
+        this.web = web
         if (!await web.loadURL(server.url)) throw new Error(tr("加载签名资源失败"))
+        if (this.web !== web) throw new Error(tr("SAP 签名会话已关闭"))
         await web.evaluateJavaScript<boolean>(signerStatusScript("sap"))
         this.presentation = web.present({ navigationTitle: tr("SAP 签名") })
 
@@ -74,6 +75,7 @@ export class SapSignerSession {
         await web.evaluateJavaScript<boolean>(`
           return sapInitialize(${JSON.stringify(this.guid)}, ${JSON.stringify(options)}).then(() => true)
         `)
+        if (this.web !== web) throw new Error(tr("SAP 签名会话已关闭"))
         this.state = "ready"
       } catch (error) {
         await this.releaseResources()
@@ -111,6 +113,7 @@ export class SapSignerSession {
       throw error
     })
 
+    if (!this.web) throw new Error(tr("SAP 签名会话已关闭"))
     if (this.useCache) sapSignCache.set(this.guid, bodyBase64, result)
     return result
   }
@@ -129,13 +132,20 @@ export class SapSignerSession {
     } catch {
       // 初始化失败或页面已退出时，继续释放宿主资源。
     }
-    this.web?.dismiss()
-    if (this.presentation) await this.presentation
-    this.web?.dispose()
-    this.server?.stop()
+    if (this.presentation) {
+      this.web?.dismiss()
+      await this.presentation
+    }
+    this.disposeResources()
+  }
+
+  private disposeResources() {
+    const web = this.web
+    const server = this.server
     this.web = undefined
     this.server = undefined
     this.presentation = undefined
+    try { web?.dispose() } finally { server?.stop() }
   }
 
   async close(): Promise<void> {
@@ -148,41 +158,7 @@ export class SapSignerSession {
   }
 }
 
-let activeSession: SapSignerSession | null = null
-let closingSession: Promise<void> | null = null
-
-/** 同步创建或复用逻辑会话；不会触发 Web/WASM 初始化。 */
-export const initializeSapSigner = (
-  guid = getMac(),
-  options: SapSignerSessionOptions = {},
-) => {
-  if (closingSession) {
-    throw new Error(tr("SAP 签名会话正在关闭，请稍后再初始化"))
-  }
-  const useCache = options.useCache === true
-  if (activeSession) {
-    if (activeSession.guid !== guid || activeSession.useCache !== useCache) {
-      throw new Error(tr("已有 SAP 签名会话，请先调用 closeSapSigner()"))
-    }
-    return activeSession
-  }
-  activeSession = SapSignerSession.initialize(guid, options)
-  return activeSession
-}
-
-export const closeSapSigner = async () => {
-  const session = activeSession
-  activeSession = null
-  if (!session) return
-  closingSession = session.close()
-  try {
-    await closingSession
-  } finally {
-    closingSession = null
-  }
-}
-
-/** 旧单次入口：独立创建、签名并关闭；缓存命中时不会触发物理初始化。 */
+/** 单次签名；缓存命中时不会创建 WebView。 */
 const signSap = async (body: SapSignBody, useCache = false, guid = getMac()) => {
   const session = SapSignerSession.initialize(guid, { useCache })
   try {

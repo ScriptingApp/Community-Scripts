@@ -158,7 +158,7 @@ const parseOwnedApp = (data: Uint8Array): OwnedAppRecord => {
   return app
 }
 
-export const parseOwnedApps = (data: Uint8Array): OwnedAppRecord[] => {
+const parseOwnedApps = (data: Uint8Array): OwnedAppRecord[] => {
   const apps: OwnedAppRecord[] = []
   const seen = new Set<string>()
 
@@ -174,6 +174,15 @@ export const parseOwnedApps = (data: Uint8Array): OwnedAppRecord[] => {
     return (right.purchaseDate?.getTime() ?? 0) - (left.purchaseDate?.getTime() ?? 0)
   })
 
+  return apps
+}
+
+const decodeItems = async (data: Uint8Array): Promise<OwnedAppRecord[]> => {
+  let apps: OwnedAppRecord[] = []
+  await Thread.runInBackground(() => {
+    validateDMAPStatus("purchase history items", data)
+    apps = parseOwnedApps(data)
+  })
   return apps
 }
 
@@ -207,14 +216,14 @@ export class PurchaseHistoryService {
 
     const login = await this.#login(signal)
     const update = await this.update(login.sessionID, signer, signal)
-    const items = await this.items(
+    const items = await this.#items(
       login.sessionID,
       update.revision,
       signer,
       signal,
       new Date(),
     )
-    return parseOwnedApps(items)
+    return decodeItems(items)
   }
 
   /** 返回最近一次成功生成的 items 请求，供 API 层持久化。 */
@@ -243,9 +252,7 @@ export class PurchaseHistoryService {
       body: body,
       signal,
     })
-    const data = await response.bytes()
-    validateDMAPStatus("purchase history items", data)
-    return parseOwnedApps(data)
+    return decodeItems(await response.bytes())
   }
 
   /** 登录 PurchaseDaap，获取本次查询使用的 session ID。 */
@@ -305,7 +312,7 @@ export class PurchaseHistoryService {
   }
 
   /** 使用 DMAP body 请求指定 revision 的全部购买记录。 */
-  async items(
+  async #items(
     sessionID: number,
     revision: number,
     signer: SapSignerLike,
@@ -338,8 +345,6 @@ export class PurchaseHistoryService {
       body: responseBody(body),
       signal,
     })
-    const data = await response.bytes()
-    validateDMAPStatus("purchase history items", data)
-    return data
+    return response.bytes()
   }
 }

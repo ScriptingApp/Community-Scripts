@@ -1,6 +1,5 @@
-import { useObservable, useState, useEffect, useRef } from "scripting"
-import { useDownloadCount } from "../../../hooks/useDownloadCount"
-import type { DownloadTaskItem } from "../../../hooks/useDownloadCount"
+import { useCallback, useObservable, useState, useEffect, useRef } from "scripting"
+import { useDownloadTasks, type DownloadTaskItem } from "../../../hooks/useDownloadCount"
 import { getAppState, getPublishedTestFlightStamp } from "../../../hooks/useAppsState"
 import type { TestFlightEnvironment } from "../../../types/TestFlightEnvironment"
 import { appFileStamp, onAppsFilesChanged, readAppFileMetadata, scanAppsFiles, type AppFileInfo, type AppsFilesState } from "../../../utils/appsFilesStore"
@@ -44,7 +43,17 @@ const getTaskPackagePaths = (task: DownloadTaskItem) => {
   return { zipPath: zipPath(task.down), ipaPath: task.localPath ?? ipaPath(task.down) }
 }
 
-const itemFingerprint = (item: MergedItem) => JSON.stringify(item)
+const sameItem = (previous: MergedItem, next: MergedItem) => {
+  const fields = Object.keys(next) as (keyof MergedItem)[]
+  return fields.length === Object.keys(previous).length && fields.every(field => {
+    if (!Object.hasOwn(previous, field)) return false
+    if (previous[field] === next[field]) return true
+    if (field !== "tfEnvironment") return false
+    const devices = next.tfEnvironment
+    return !!devices && devices.length === previous.tfEnvironment?.length &&
+      devices.every((device, index) => device === previous.tfEnvironment?.[index])
+  })
+}
 
 const completedStoreFiles = async (tasks: DownloadTaskItem[], scanned: AppsFilesState) => {
   const missing = tasks.flatMap(task => {
@@ -75,29 +84,45 @@ const completedStoreFiles = async (tasks: DownloadTaskItem[], scanned: AppsFiles
   return result
 }
 
+const verifiedFiles = (files: AppsFilesState): AppsFilesState => Object.fromEntries(
+  Object.entries(files).filter(([, app]) => app.tf
+    ? app.fileStamp && app.fileStamp === appFileStamp(app.path)
+    : FileManager.existsSync(app.path)),
+)
+
 const buildItems = (tasks: DownloadTaskItem[], appFiles: AppsFilesState) => {
-  const existingAppFiles = Object.fromEntries(
-    Object.entries(appFiles).filter(([, app]) => app.tf
-      ? app.fileStamp && app.fileStamp === appFileStamp(app.path)
-      : FileManager.existsSync(app.path))
-  ) as AppsFilesState
+  const publishedByPath = new Map<string, string>()
+  const taskPackages = tasks.map(task => {
+    const stream = task.down.installMode === "stream"
+    const completed = task.status === "completed" && !stream
+    const { ipaPath, zipPath } = stream ? { ipaPath: "", zipPath: undefined } : getTaskPackagePaths(task)
+    const publishedStamp = task.down.tf && completed ? getPublishedTestFlightStamp(task.down) : undefined
+    if (publishedStamp) publishedByPath.set(ipaPath, publishedStamp)
+    return { task, stream, completed, ipaPath, zipPath, publishedStamp }
+  })
   const filesByFingerprint = new Map<string, [string, AppFileInfo]>()
-  const scanByPath = new Map<string, AppFileInfo>()
-  for (const entry of Object.entries(existingAppFiles)) {
-    const [, file] = entry
-    scanByPath.set(file.path, file)
+  const scannedPaths = new Set<string>()
+  const staleFiles = new Set<string>()
+  for (const entry of Object.entries(appFiles)) {
+    const [id, file] = entry
+    const published = publishedByPath.get(file.path)
+    if (file.tf && published && published !== file.fileStamp && appFileStamp(file.path) !== file.fileStamp) {
+      staleFiles.add(id)
+      continue
+    }
+    scannedPaths.add(file.path)
     if (!file.tf) continue
     const fingerprint = scannedTestFlightFingerprint(file)
     if (fingerprint) filesByFingerprint.set(fingerprint, entry)
   }
   const downloadIds = new Set<string>()
   const representedRows = new Set<string>()
-  const merged = tasks.flatMap(task => {
+  const merged = taskPackages.flatMap(({ task, stream, completed, ipaPath, zipPath, publishedStamp }) => {
     const appKey = packageKey(task.down)
     const key = downloadTaskKey(task.down)
-    const stream = task.down.installMode === "stream"
-    const { ipaPath, zipPath } = stream ? { ipaPath: "", zipPath: undefined } : getTaskPackagePaths(task)
-    const path = (task.status === "completed" ? ipaPath : zipPath) ?? ""
+    const path = (completed ? ipaPath : zipPath) ?? ""
+    const matched = task.down.tf ? filesByFingerprint.get(key) : undefined
+    const scanned = task.down.tf ? matched?.[1] : appFiles[appKey]
     const appId = String(task.down.id)
     const base: MergedItem = {
       id: task.down.tf ? key : appKey,
@@ -111,8 +136,8 @@ const buildItems = (tasks: DownloadTaskItem[], appFiles: AppsFilesState) => {
       icon: task.down.icon,
       bundleId: task.down.bundleId ?? "",
       path,
-      size: task.status === "completed" ? getFileSize(path) : 0,
-      fileStamp: task.down.tf && task.status === "completed" ? appFileStamp(path) : undefined,
+      size: completed ? scanned?.size ?? getFileSize(path) : 0,
+      fileStamp: publishedStamp,
       fileName: `${appKey}.ipa`,
       status: task.status,
       errorMessage: task.errorMessage,
@@ -126,14 +151,13 @@ const buildItems = (tasks: DownloadTaskItem[], appFiles: AppsFilesState) => {
     if (stream) return [{ ...base, id: `install:${key}`, fileName: "" }]
     // Store uses its established package-key merge and the same DownloadRow container.
     if (!task.down.tf) {
-      const appFile = existingAppFiles[appKey]
+      const appFile = appFiles[appKey]
       if (appFile?.tf) return task.status === "completed" ? [] : [base]
       downloadIds.add(appKey)
       return [appFile ? { ...base, ...appFile, accountEmail: appFile.accountEmail || base.accountEmail } : base]
     }
-    const matched = filesByFingerprint.get(key)
     if (task.status === "completed" && !matched &&
-        (!base.fileStamp || getPublishedTestFlightStamp(task.down) !== base.fileStamp || scanByPath.has(ipaPath))) return []
+        (!publishedStamp || scannedPaths.has(ipaPath) || publishedStamp !== appFileStamp(path))) return []
     if (representedRows.has(base.id)) return []
     representedRows.add(base.id)
     if (matched) downloadIds.add(matched[0])
@@ -145,7 +169,8 @@ const buildItems = (tasks: DownloadTaskItem[], appFiles: AppsFilesState) => {
     } : base]
   })
 
-  for (const [id, app] of Object.entries(existingAppFiles)) {
+  for (const [id, app] of Object.entries(appFiles)) {
+    if (staleFiles.has(id)) continue
     const rowId = app.tf ? scannedTestFlightFingerprint(app) ?? `tf-file:${id}` : id
     if (!downloadIds.has(id) && !representedRows.has(rowId)) {
       representedRows.add(rowId)
@@ -164,8 +189,24 @@ const buildItems = (tasks: DownloadTaskItem[], appFiles: AppsFilesState) => {
   return merged
 }
 
+const retainCompletedStoreFiles = (items: MergedItem[], files: AppsFilesState) => {
+  for (const item of items) {
+    if (item.tf || item.status !== "completed" || item.source !== "task") continue
+    if (getAppState(item.taskKey).status === "deleted") {
+      delete files[item.appKey]
+      continue
+    }
+    if (Object.hasOwn(files, item.appKey) || !FileManager.existsSync(item.path)) continue
+    files[item.appKey] = {
+      name: item.name, path: item.path, displayVersion: item.displayVersion,
+      size: item.size, icon: item.icon, bundleId: item.bundleId,
+      fileName: item.fileName, accountEmail: item.accountEmail,
+    }
+  }
+}
+
 export const useDownloadItems = () => {
-  const { downTask: tasks } = useDownloadCount()
+  const tasks = useDownloadTasks()
   const items = useObservable<MergedItem[]>(() => buildItems(tasks, {}))
   const [isEmpty, setIsEmpty] = useState(!items.value.length)
   const scannedFiles = useRef<AppsFilesState>({})
@@ -175,65 +216,61 @@ export const useDownloadItems = () => {
   const latestTasks = useRef(tasks)
   latestTasks.current = tasks
 
-  const setItems = (next: MergedItem[]) => {
+  const setItems = useCallback((next: MergedItem[]) => {
     const current = items.value
     const previousById = new Map(current.map(item => [item.id, item]))
+    let shouldAnimate = current.length !== next.length
     const reconciled = next.map(item => {
       const previous = previousById.get(item.id)
-      return previous && itemFingerprint(previous) === itemFingerprint(item) ? previous : item
+      if (!previous || (item.status === "completed" && previous.status !== "completed")) shouldAnimate = true
+      return previous && sameItem(previous, item) ? previous : item
     })
     if (current.length === reconciled.length && reconciled.every((item, index) => item === current[index])) return
-    withAnimation(() => {
+    const empty = reconciled.length === 0
+    const publish = () => {
       items.setValue(reconciled)
-      setIsEmpty(!next.length)
-    })
-  }
+      if (empty !== (current.length === 0)) setIsEmpty(empty)
+    }
+    if (shouldAnimate) void withAnimation(publish)
+    else publish()
+  }, [items])
 
-  const syncTaskItems = (retainStoreFiles = false) => {
+  const syncTaskItems = useCallback((retainStoreFiles = false) => {
     // Preserve the store's established completed-file handoff on task source changes only.
     // Never derive it during deletion or a fresh scan: that would reinsert removed rows.
-    if (retainStoreFiles) {
-      for (const item of items.value) {
-        if (item.tf || item.status !== "completed" || !FileManager.existsSync(item.path)) continue
-        if (item.source === "task" && getAppState(item.taskKey).status === "deleted") {
-          delete scannedFiles.current[item.appKey]
-          continue
-        }
-        scannedFiles.current[item.appKey] ??= {
-          name: item.name, path: item.path, displayVersion: item.displayVersion,
-          size: item.size, icon: item.icon, bundleId: item.bundleId,
-          fileName: item.fileName, accountEmail: item.accountEmail,
-        }
-      }
+    if (retainStoreFiles) retainCompletedStoreFiles(items.value, scannedFiles.current)
+    const removing = removingAppKeys.current
+    if (!removing.size) {
+      setItems(buildItems(latestTasks.current, scannedFiles.current))
+      return
     }
-    const visibleFiles = Object.fromEntries(Object.entries(scannedFiles.current)
-      .filter(([id]) => !removingAppKeys.current.has(id)))
-    setItems(buildItems(latestTasks.current.filter(task => !removingAppKeys.current.has(packageKey(task.down))), visibleFiles))
-  }
+    const visibleFiles = Object.fromEntries(Object.entries(scannedFiles.current).filter(([id]) => !removing.has(id)))
+    setItems(buildItems(latestTasks.current.filter(task => !removing.has(packageKey(task.down))), visibleFiles))
+  }, [items, setItems])
 
   const rescanAppsFiles = async () => {
     const version = ++scanVersion.current
     const files = await scanAppsFiles(hasCompletedScan.current ? undefined : cached => {
       if (version !== scanVersion.current) return
-      scannedFiles.current = cached
+      scannedFiles.current = verifiedFiles(cached)
       syncTaskItems()
     })
     if (version !== scanVersion.current) return
     const completedFiles = await completedStoreFiles(latestTasks.current, files)
     if (version !== scanVersion.current) return
-    scannedFiles.current = { ...completedFiles, ...files }
+    scannedFiles.current = verifiedFiles({ ...completedFiles, ...files })
     hasCompletedScan.current = true
     syncTaskItems()
   }
 
-  const removeDerivedAppFiles = (ids: string[], pending = false) => {
+  const removeDerivedAppFiles = useCallback((ids: string[], pending = false) => {
     if (!pending) {
       for (const id of ids) delete scannedFiles.current[id]
       syncTaskItems()
       return
     }
     // Invalidate scans immediately, but leave the visible commit to the normal source effect
-    // (task rows) or cleanup rescan (file rows), matching the store deletion animation path.
+    // (task rows) or cleanup rescan (file rows).
     ++scanVersion.current
     for (const id of ids) {
       removingAppKeys.current.set(id, (removingAppKeys.current.get(id) ?? 0) + 1)
@@ -249,7 +286,7 @@ export const useDownloadItems = () => {
       }
       // The service emits appsFilesChanged after releasing isolation; scan only once there.
     }
-  }
+  }, [syncTaskItems])
 
   useEffect(() => {
     const refresh = () => rescanAppsFiles().catch(error => console.error(tr("扫描安装包失败"), error))
@@ -263,7 +300,7 @@ export const useDownloadItems = () => {
 
   useEffect(() => {
     syncTaskItems(true)
-  }, [JSON.stringify(tasks)])
+  }, [tasks, syncTaskItems])
 
   return { items, isEmpty, removeDerivedAppFiles }
 }

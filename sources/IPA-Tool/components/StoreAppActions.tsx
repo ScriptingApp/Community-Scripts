@@ -1,23 +1,24 @@
 import { Button } from "scripting"
 import { useAppsHook } from "../hooks/useAppsState"
-import { useLoopbackReady } from "../hooks/useLoopbackReady"
-import { useStreamInstallEnabled } from "../hooks/useStreamInstallEnabled"
+import { useRsdStreamAvailable } from "../hooks/useRsdStreamAvailable"
 import { useStartAppDownload } from "../hooks/useStartAppDownload"
 import { tr } from "../localization"
 import { displayError, showAlert } from "../localization/feedback"
 import DownloadIcon from "../pages/SearchNext/components/DownloadIcon"
-import { canDirectlyInstallStoreApp, requestStoreDownload, useStoreStreamPreparation,
+import { canDirectlyInstallStoreApp, matchesStoreDownload, requestStoreDownload, useStoreDownloadPreparation,
   type StoreDownloadRequest } from "../services/api/storeDownload"
 import { downloadPackageSwipeButton } from "./DownloadPackageSwipe"
+import { ensureDevicePairing } from "./DevicePairing/pairingPrompt"
 
-export function useStoreCardActions(request?: StoreDownloadRequest) {
+export const useStoreCardActions = (request?: StoreDownloadRequest) => {
   const { startAppDownload } = useStartAppDownload()
   const task = useAppsHook.useSelector(state => request ? state[request.id] : undefined)
-  const streamInstallEnabled = useStreamInstallEnabled()
-  const available = useLoopbackReady(streamInstallEnabled && !!request && canDirectlyInstallStoreApp(request.store))
+  const available = useRsdStreamAvailable(!!request && canDirectlyInstallStoreApp(request.store))
   const active = task && task.status !== "completed" && task.status !== "deleted" &&
     (task.down || task.status === "fetching")
   const directInstall = active ? task.down?.installMode === "stream" : available
+  const waiting = directInstall && task?.status === "fetching"
+  const canCancel = !!(waiting && request && task?.down && matchesStoreDownload(task.down, request))
   const startDownload = () => {
     if (!request) return
     HapticFeedback.mediumImpact()
@@ -25,30 +26,33 @@ export function useStoreCardActions(request?: StoreDownloadRequest) {
   }
   return {
     button: request && <StoreDownloadButton request={request} directInstall={directInstall} startDownload={startDownload}
-      busy={directInstall && (task?.status === "fetching" || task?.status === "queued" || task?.status === "installing")} />,
+      canCancel={canCancel}
+      busy={directInstall && ((waiting && !canCancel) || task?.status === "queued" || task?.status === "installing")} />,
     downloadAction: !active && available ? downloadPackageSwipeButton(startDownload) : undefined,
   }
 }
 
-function StoreDownloadButton({ request, directInstall, startDownload, busy }: {
+function StoreDownloadButton({ request, directInstall, startDownload, canCancel, busy }: {
   request: StoreDownloadRequest
   directInstall: boolean
   startDownload: () => Promise<void> | undefined
+  canCancel: boolean
   busy: boolean
 }) {
-  const preparing = useStoreStreamPreparation(request)
+  const preparation = useStoreDownloadPreparation(request)
+  const installs = preparation ? preparation === "stream" : directInstall
   const startInstall = async () => {
     HapticFeedback.mediumImpact()
     try {
-      await requestStoreDownload({ ...request, installMode: "stream" })
+      await requestStoreDownload({ ...request, installMode: "stream" }, { canStart: ensureDevicePairing })
     } catch (error) {
       await showAlert({ title: tr("无法准备安装"), message: displayError(error, "安装失败，请重试") })
     }
   }
   return (
-    <Button action={directInstall ? startInstall : startDownload} buttonStyle="borderless" disabled={preparing || busy}
-      accessibilityLabel={directInstall ? tr("直接安装") : tr("下载 IPA")}>
-      <DownloadIcon id={request.id} account={request.account} preparing={preparing} />
+    <Button action={installs ? startInstall : startDownload} buttonStyle="borderless" disabled={busy}
+      accessibilityLabel={preparation || canCancel ? tr("取消") : installs ? tr("直接安装") : tr("下载 IPA")}>
+      <DownloadIcon id={request.id} account={request.account} preparing={!!preparation} />
     </Button>
   )
 }

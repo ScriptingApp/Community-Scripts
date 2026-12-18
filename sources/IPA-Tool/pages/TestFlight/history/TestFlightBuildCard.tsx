@@ -1,8 +1,7 @@
 import { Button, Divider, HStack, Image, Text, VStack, useEffect, useMemo, useState, type CommonViewProps } from "scripting"
 import { canDirectlyInstallTestFlightBuild, type TestFlightApp, type TestFlightBuild } from "../../../services/api/testFlight"
 import { downloadPackageSwipeButton } from "../../../components/DownloadPackageSwipe"
-import { useLoopbackReady } from "../../../hooks/useLoopbackReady"
-import { useStreamInstallEnabled } from "../../../hooks/useStreamInstallEnabled"
+import { useRsdStreamAvailable } from "../../../hooks/useRsdStreamAvailable"
 import { downloadTestFlightPackageFromSwipe, testFlightDownloadRemoval, testFlightDownloadSwipeModifiers } from "../shared/TestFlightDownloadSwipe"
 import TestFlightBuildInfo, { readTestFlightBuildInfo } from "./TestFlightBuildInfo"
 import { useTestFlightBuildRequest } from "./useTestFlightRequest"
@@ -74,8 +73,7 @@ export default function TestFlightBuildCard({ account, app, build, translation, 
 }) {
   const details = readTestFlightBuildInfo(build, useTestFlightBuildRequest(account, app, build))
   const { downloadBuild } = details
-  const streamInstallEnabled = useStreamInstallEnabled()
-  const preferStream = useLoopbackReady(streamInstallEnabled && canDirectlyInstallTestFlightBuild(app, downloadBuild))
+  const preferStream = useRsdStreamAvailable(canDirectlyInstallTestFlightBuild(app, downloadBuild))
   const { heights, showDetail, expanded, setSummary, setDetail } = useTestFlightBuildCardHeight(motion, build.id, !!details.notes)
   const translationGate = useMemo(() => ({
     isReady: () => motion.isReady(build.id),

@@ -81,6 +81,10 @@ export const AppResources = {
   testFlightLogin: "storage_testflight_sessions",
   testFlightDownloadClientId: "storage_testflight_download_client_id",
   testFlightEnvironment: "storage_testflight_environment",
+  /** 仅存本机的 RSD 配对资料。 */
+  rsdPairing: "keychain_rsd_pairing",
+  /** 本机最近可用的 RSD 连接目标。 */
+  rsdTarget: "storage_rsd_target",
   /** Apple 请求设备标识。 */
   appleStoreMac: "storage_AppleMac",
   appleStoreAmdState: "keychain_apple_store_amd_state",
@@ -90,6 +94,8 @@ export const AppResources = {
   kbsyncCache: "storage_kbsync_cache",
   /** 购买历史最后一次 items 请求缓存。 */
   purchaseHistoryRequestCache: "keychain_purchase_history_request_cache",
+  /** 按账号和地区保存的本机已购列表快照。 */
+  purchasedAppsSnapshot: "storage_purchased_apps_snapshot",
   /** iCloud 配置快照，不参与本机重置。 */
   configurationSyncSnapshot: "keychain_configuration_sync_snapshot",
   /** 本机最近一次配置恢复记录，不同步到云端。 */
@@ -129,6 +135,10 @@ export const ResettableResources = [
   "testFlightDownloadClientId",
   /** 本机 TestFlight 设备环境，不随 iCloud 存档同步。 */
   "testFlightEnvironment",
+  /** 本机 RSD 配对资料。 */
+  "rsdPairing",
+  /** 本机 RSD 连接目标缓存。 */
+  "rsdTarget",
   /** TestFlight 账号目录缓存。 */
   "testFlightCatalog",
   "downloadMaterials",
@@ -142,4 +152,6 @@ export const ResettableResources = [
   /** Apple 下载初始化 kbsync 缓存。 */
   "kbsyncCache",
   "purchaseHistoryRequestCache",
+  /** 本机已购列表快照。 */
+  "purchasedAppsSnapshot",
 ] as const satisfies readonly AppResourceName[];

@@ -2,11 +2,11 @@ import {
   Button,
   HStack,
   Text,
-  useMemo,
 } from "scripting"
 import AppCardLayout, { AppCardHistoryLabel } from "../../../components/AppCardLayout"
 import AppCardGlass, { appCardGlassOutline } from "../../../components/AppCardGlass"
-import { AppIconAccentBackground } from "../../../components/AppIconStyle"
+import CachedAppArtwork from "../../../components/CachedAppArtwork"
+import CachedAppIconAccent from "../../../components/CachedAppIconAccent"
 import StarRating from "../../../components/StarRating"
 import { useStoreCardActions } from "../../../components/StoreAppActions"
 import { AppConfig } from "../../../constants/AppConfig"
@@ -17,7 +17,6 @@ import {
   GlassTag,
 } from "../../SearchNext/components/GlassTag"
 import { useAppVersionSelection } from "../../SearchNext/store/useAppVersionSelection"
-import { usePurchasedAppIconColors } from "../hooks/usePurchasedAppIconColors"
 import { usePurchasedAppRefresh } from "../hooks/usePurchasedAppRefresh"
 import { getAppLanguage, tr } from "../../../localization"
 import PurchasedAppSwipe from "./PurchasedAppSwipe"
@@ -25,7 +24,6 @@ import {
   hasPurchasedCardData,
   type PurchasedAppItem,
   type RegisterPurchasedAppUpdate,
-  type UpdatePurchasedApp,
 } from "../model/types"
 
 const freePriceTint = "secondaryLabel"
@@ -41,7 +39,6 @@ type PurchasedAppCardProps = {
   account: string
   item: PurchasedAppItem
   store: Store
-  updateItem: UpdatePurchasedApp
   registerUpdate: RegisterPurchasedAppUpdate
   onOpenHistory: (item: PurchasedAppItem) => void
 }
@@ -51,12 +48,10 @@ export default function PurchasedAppCard({
   account,
   item,
   store,
-  updateItem,
   registerUpdate,
   onOpenHistory,
 }: PurchasedAppCardProps) {
   usePurchasedAppRefresh(item.id, registerUpdate)
-  usePurchasedAppIconColors(item, updateItem)
 
   const [appVersionState] = useAppVersionSelection()
   const hasCardData = hasPurchasedCardData(item)
@@ -66,15 +61,9 @@ export default function PurchasedAppCard({
   const displaySize = item.size === undefined ? "Size placeholder" : formatSize(item.size)
   const ratingCount = formatRatingCount(item.userRatingCount)
   const priceTint = item.price === "Free" ? freePriceTint : paidPriceTint
-  const showAccent = AppConfig.appearance.appIconAccent
-    && !!item.dominantColor
-
-  const background = useMemo(
-    () => showAccent
-      ? <AppIconAccentBackground colors={item.dominantColor!} />
-      : undefined,
-    [showAccent, item.dominantColor],
-  )
+  const background = AppConfig.appearance.appIconAccent && item.icon
+    ? <CachedAppIconAccent iconUrl={item.icon} />
+    : undefined
 
   const request = {
     id: item.id, name: item.name, store, account, icon: item.icon,
@@ -85,7 +74,7 @@ export default function PurchasedAppCard({
   const card = (
     <AppCardLayout
       name={item.name}
-      icon={item.icon ? { imageUrl: item.icon } : null}
+      artwork={<CachedAppArtwork iconUrl={item.icon} size={80} cornerRadius={17} />}
       accentBackground={<AppCardGlass accent={background} />}
       outline={appCardGlassOutline}
       placeholder={!hasCardData}

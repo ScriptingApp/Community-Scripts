@@ -1,24 +1,5 @@
-import type { AppSearchSuccess } from "../../../types/appStore"
-import type { OwnedAppRecord } from "../../../services/appleStore/domains/PurchaseHistoryService"
-
-/** 已购卡片在购买历史字段之外真正需要补充的字段。 */
-export type PurchasedAppCardFields = Pick<
-  AppSearchSuccess,
-  | "name"
-  | "icon"
-  | "category"
-  | "version"
-  | "size"
-  | "price"
-  | "averageUserRating"
-  | "userRatingCount"
-  | "externalVersionId"
->
-
-/** 已购页唯一数据源：历史字段先到达，卡片字段随后按 App ID 补齐。 */
-export type PurchasedAppItem = OwnedAppRecord
-  & Partial<PurchasedAppCardFields>
-  & { dominantColor?: RGBAColor | null }
+import type { PurchasedAppItem } from "../../../modules/PurchasedAppsCache"
+export type { PurchasedAppCardFields, PurchasedAppItem } from "../../../modules/PurchasedAppsCache"
 
 export type PurchasedAppPatch = Partial<Omit<PurchasedAppItem, "id">>
 export type UpdatePurchasedApp = (

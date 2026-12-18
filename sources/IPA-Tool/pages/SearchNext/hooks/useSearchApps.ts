@@ -1,4 +1,4 @@
-import { AbortController, useEffect, useObservable, useRef, useState } from "scripting";
+import { AbortController, useEffect, useRef, useState } from "scripting";
 import { apiSearch } from "../../../services/api";
 import { useAuth } from "../../../hooks/useAuth";
 import { PLATFORM, DEFAULT_STORE_REGION, type Store } from "../../../constants/Platform";
@@ -12,7 +12,7 @@ import {
   parseSearchQuery,
   MAX_SKELETON_COUNT,
 } from "../model/searchModel";
-import { presentSearchCards, type SearchCard } from "../model/searchCards";
+import { createSearchResultItems, presentSearchCards } from "../model/searchCards";
 
 export const useSearchApps = () => {
   const { authState } = useAuth();
@@ -24,7 +24,7 @@ export const useSearchApps = () => {
   const [searchEntity, setSearchEntity] = useState<SearchEntity>(DEFAULT_SEARCH_ENTITY);
   const [hasSearchContent, setHasSearchContent] = useState(false);
   const [isSearchPresented, setIsSearchPresented] = useState(false);
-  const resultItems = useObservable<SearchCard[]>([]);
+  const [resultItems] = useState(createSearchResultItems);
   const searchSequence = useRef(0);
   const pendingClear = useRef<object | null>(null);
   const activeSearch = useRef<{ controller: AbortController; key: string } | null>(null);

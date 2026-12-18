@@ -6,11 +6,9 @@ const TABLE_NAME = AppResources.appIconAssets
 
 let initPromise: Promise<SQLite.Database> | null = null
 
-export type AppIconAssetRecord = {
-  icon_url: string
+type AppIconAssetRecord = {
   image: Data | null
   dominant_color: string | null
-  updated_at: number
 }
 
 export const getAppIconAssetDB = (): Promise<SQLite.Database> => {
@@ -40,7 +38,7 @@ export const getAppIconAssetDB = (): Promise<SQLite.Database> => {
 export const getAppIconAsset = async (iconUrl: string): Promise<AppIconAssetRecord | null> => {
   const db = await getAppIconAssetDB()
   return db.fetchOne<AppIconAssetRecord>(
-    `SELECT icon_url, image, dominant_color, updated_at FROM ${TABLE_NAME} WHERE icon_url = ?`,
+    `SELECT image, dominant_color FROM ${TABLE_NAME} WHERE icon_url = ?`,
     [iconUrl]
   )
 }
@@ -48,25 +46,22 @@ export const getAppIconAsset = async (iconUrl: string): Promise<AppIconAssetReco
 export const putAppIconAsset = async ({
   iconUrl,
   image,
-  dominantColor,
   dominantColors,
 }: {
   iconUrl: string
-  image: Data | null
-  dominantColor?: RGBAColor | null
-  dominantColors?: RGBAColor[] | null
+  image: Data
+  dominantColors: RGBAColor[]
 }) => {
   const db = await getAppIconAssetDB()
   await db.execute(
-    `INSERT OR IGNORE INTO ${TABLE_NAME}
+    `INSERT INTO ${TABLE_NAME}
       (icon_url, image, dominant_color, updated_at)
-      VALUES (?, ?, ?, ?)`,
-    [
-      iconUrl,
-      image,
-      dominantColors ? JSON.stringify(dominantColors) : (dominantColor ? JSON.stringify(dominantColor) : null),
-      Date.now(),
-    ]
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(icon_url) DO UPDATE SET
+        image = excluded.image,
+        dominant_color = excluded.dominant_color,
+        updated_at = excluded.updated_at`,
+    [iconUrl, image, JSON.stringify(dominantColors), Date.now()]
   )
 }
 
@@ -75,13 +70,11 @@ export const updateAppIconAssetDominantColors = async (
   iconUrl: string,
   dominantColors: RGBAColor[],
 ) => {
-  if (!dominantColors.length) return
   const db = await getAppIconAssetDB()
   await db.execute(
     `UPDATE ${TABLE_NAME}
       SET dominant_color = ?
-      WHERE icon_url = ?
-        AND (dominant_color IS NULL OR dominant_color = '')`,
+      WHERE icon_url = ?`,
     [JSON.stringify(dominantColors), iconUrl]
   )
 }

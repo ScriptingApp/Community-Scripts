@@ -1,8 +1,4 @@
-import { Button, HStack, Image, Path, useEffect } from "scripting"
-import type {
-  EditableGlassListDataApi, EditableGlassListEditingApi, EditableGlassListSelectionApi, EditableGlassListDeletionApi,
-  EditableGlassListMoveApi
-} from "../../../components/EditableGlassListPipeline/types"
+import { Button, HStack, Image, Path } from "scripting"
 import type { MergedItem } from "../hooks/useDownloadItems"
 import { toggleDownloadItems } from "../../../services/downloadService"
 import { AppConfig } from "../../../constants/AppConfig"
@@ -13,11 +9,12 @@ import { displayError } from "../../../localization/feedback"
 import { onDownloadShowToast } from "../store/toast"
 
 type Props = {
-  editing: EditableGlassListEditingApi
-  selection: EditableGlassListSelectionApi<MergedItem>
-  deletion: EditableGlassListDeletionApi<MergedItem>
-  data: EditableGlassListDataApi<MergedItem>
-  move: EditableGlassListMoveApi
+  editing: boolean
+  selected: MergedItem[]
+  allSelected: boolean
+  setEditing: (active: boolean) => Promise<void>
+  toggleSelection: () => void
+  deleteSelected: () => Promise<void>
 }
 
 function ToolbarButton({ systemImage, label, action }: {
@@ -28,125 +25,74 @@ function ToolbarButton({ systemImage, label, action }: {
   return <Button title="" systemImage={systemImage} accessibilityLabel={label} action={action} />
 }
 
-async function toggleEditing(
-  editing: EditableGlassListEditingApi,
-  data: EditableGlassListDataApi<MergedItem>,
-  move: EditableGlassListMoveApi
-) {
-
-  const { promise, resolve } = Promise.withResolvers()
-
-  if (editing.active) {
-    editing.exit()
-    setTimeout(() => {
-      resolve(move.enter())
-    }, 0)
-  } else {
-    move.exit()
-    setTimeout(() => {
-      resolve(editing.enter())
-    }, 0)
+const importIPAFiles = async () => {
+  try {
+    const paths = await DocumentPicker.pickFiles({ allowsMultipleSelection: true })
+    if (!paths?.length) return
+    const dir = Path.join(FileManager.documentsDirectory, AppConfig.file.folder)
+    await FileManager.createDirectory(dir, true)
+    const ipaPaths = paths.filter((path: string) => path.endsWith(".ipa"))
+    for (const path of ipaPaths) {
+      await FileManager.copyFile(path, Path.join(dir, Path.basename(path)))
+    }
+    notifyAppsFilesChanged()
+  } catch (error) {
+    onDownloadShowToast.run("error", displayError(error, "无法导入 IPA，请检查文件后重试"))
   }
-
-  return promise.then(() => data.refresh())
 }
 
-export function DownloadToolbar({
-  editing,
-  selection,
-  deletion,
-  data,
-  move
-}: Props) {
-
-  useEffect(() => {
-    move.enter()
-  }, [])
-
+export const downloadToolbar = ({ editing, selected, allSelected, setEditing, toggleSelection, deleteSelected }: Props) => {
+  const count = selected.length
+  const action = selected.some(item => item.status === "downloading" || item.status === "queued") ? "pause" : "start"
   return {
-    cancellationAction: !editing.active ? <CloseButton /> :
-      editing.active && selection.ids.length ?
+    cancellationAction: !editing ? <CloseButton /> :
+      count ?
         <HStack spacing={15}>
-          {(() => {
-            const { items: sel } = selection
-            const action = sel.some(item => /downloading|queued/.test(item.status))
-              ? "pause" : "start"
-
-            return <Button
-              title=""
-              contentTransition="symbolEffect"
-              systemImage={action === "pause" ? "stop" : "play"}
-              accessibilityLabel={action === "pause" ? tr("暂停选中的下载") : tr("开始选中的下载")}
-              action={async () => {
-                toggleDownloadItems(sel, action)
-                toggleEditing(editing, data, move)
-              }}
-            />
-          })()}
-
+          <Button
+            title=""
+            contentTransition="symbolEffect"
+            systemImage={action === "pause" ? "stop" : "play"}
+            accessibilityLabel={action === "pause" ? tr("暂停选中的下载") : tr("开始选中的下载")}
+            action={() => {
+              toggleDownloadItems(selected, action)
+              return setEditing(false)
+            }}
+          />
           <ToolbarButton
             systemImage="trash"
             label={tr("删除")}
-            action={() => deletion.selected("toolbar")}
+            action={deleteSelected}
           />
         </HStack>
         : undefined,
 
-    topBarLeading: editing.active ? (
+    topBarLeading: editing ? (
       <Button
-        accessibilityLabel={selection.ids.length ? tr("取消全选") : tr("全选")}
-        action={() =>
-          selection.ids.length ? selection.clear() : selection.all()
-        }
+        accessibilityLabel={allSelected ? tr("取消全选") : tr("全选")}
+        action={toggleSelection}
       >
         <Image
           scaleEffect={1.1}
           contentTransition="symbolEffect"
           systemName={
-            selection.ids.length
-              ? `${selection.ids.length}.circle`
+            count
+              ? `${count}.circle`
               : "checkmark.circle"
           }
           renderingMode="template"
-          foregroundStyle={selection.ids.length ? "label" : "lightGray"}
+          foregroundStyle={count ? "label" : "lightGray"}
         />
       </Button>
     ) : undefined,
 
-    primaryAction: editing.active ? (
-      <ToolbarButton
-        systemImage="xmark"
-        label={tr("退出编辑")}
-        action={() => toggleEditing(editing, data, move)}
-      />
+    primaryAction: editing ? (
+      <ToolbarButton systemImage="xmark" label={tr("退出编辑")} action={() => setEditing(false)} />
     ) : undefined,
 
-    topBarTrailing: !editing.active ? (
+    topBarTrailing: !editing ? (
       <HStack spacing={15}>
-        <ToolbarButton
-          systemImage="folder.badge.plus"
-          label={tr("导入 IPA")}
-          action={async () => {
-            try {
-              const paths = await DocumentPicker.pickFiles({ allowsMultipleSelection: true })
-              if (!paths?.length) return
-              const dir = Path.join(FileManager.documentsDirectory, AppConfig.file.folder)
-              await FileManager.createDirectory(dir, true)
-              const ipaPaths = paths.filter((path: string) => path.endsWith(".ipa"))
-              for (const path of ipaPaths) {
-                await FileManager.copyFile(path, Path.join(dir, Path.basename(path)))
-              }
-              notifyAppsFilesChanged()
-            } catch (error) {
-              onDownloadShowToast.run("error", displayError(error, "无法导入 IPA，请检查文件后重试"))
-            }
-          }}
-        />
-        <ToolbarButton
-          systemImage="ellipsis"
-          label={tr("编辑下载")}
-          action={() => toggleEditing(editing, data, move)}
-        />
+        <ToolbarButton systemImage="folder.badge.plus" label={tr("导入 IPA")} action={importIPAFiles} />
+        <ToolbarButton systemImage="ellipsis" label={tr("编辑下载")} action={() => setEditing(true)} />
       </HStack>
     ) : undefined,
   }

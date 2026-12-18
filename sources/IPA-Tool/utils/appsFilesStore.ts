@@ -6,6 +6,7 @@ import type { TestFlightEnvironment } from "../types/TestFlightEnvironment"
 import { extractAndParsePlist } from "./extractPlist"
 import { hasTestFlightMarker, readTestFlightMainApp, scannedTestFlightFingerprint, testFlightIdentityFromInfo } from "./testFlightPackage"
 import { readTestFlightPackageIcon } from "./testFlightPackageIcon"
+import { invalidateStartupDownloadDirectory, readDownloadDirectory } from "./downloadDirectory"
 import { tr } from "../localization"
 
 export interface AppFileInfo {
@@ -36,6 +37,7 @@ export const onAppsFilesChanged = (cb: () => void) => {
 }
 
 export const notifyAppsFilesChanged = () => {
+  invalidateStartupDownloadDirectory()
   appsFilesBus.emit(APPS_FILES_CHANGED)
 }
 
@@ -142,9 +144,7 @@ export const scanAppsFiles = async (publishCached?: (files: AppsFilesState) => v
   const dir = Path.join(FileManager.documentsDirectory, AppConfig.file.folder)
   const state: AppsFilesState = {}
 
-  if (!FileManager.existsSync(dir)) return state
-
-  const fileInfos = FileManager.readDirectorySync(dir)
+  const fileInfos = (await readDownloadDirectory(dir))
     .filter(f => f.endsWith(".ipa"))
     .map(fileName => {
       const id = fileName.replace(/\.ipa$/, "")

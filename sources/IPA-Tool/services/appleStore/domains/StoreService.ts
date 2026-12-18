@@ -193,17 +193,18 @@ export class StoreService {
     const data = {
       guid,
       salableAdamId,
-      serialNumber: "0",
-      [rootUrl.includes("WebObjects/DownloadDispatch.woa/wa/ent/download")
-        ? "externalVersionId"
-        : "appExtVrsId"]: externalVersionId,
+      [isEntDownload ? "externalVersionId" : "appExtVrsId"]: externalVersionId,
       ...(isEntDownload
         ? {
             kbsync: await generateKBSync(guid, dsPersonId!, {
               useCache: AppConfig.experimental.sapSignCache,
             }),
+            // kbsync 已校验 GUID。主接口的序列号使用同一 GUID 的后四字节。
+            serialNumber: Data.fromHexString(
+              `54c8b0a988${guid.trim().replace(/:/g, "").slice(4)}`
+            )!.toBase64String(),
           }
-        : {}),
+        : { serialNumber: "0" }),
     };
     const body = String(plist.build(data));
     const headers = {
@@ -315,7 +316,6 @@ export class StoreService {
     signal?: AbortController["signal"]
   ) {
     const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${encodeURIComponent(country)}&entity=${encodeURIComponent(entity)}&explicit=no&limit=${limit}`;
-    console.log("Apple Search URL:", url);
     const response = await request(url, {
       headers: APPLE_COMMON_HEADERS,
       signal,

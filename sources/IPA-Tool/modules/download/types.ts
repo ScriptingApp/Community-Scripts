@@ -2,6 +2,7 @@
 
 import type { DownloadTask } from "./DownloadTask";
 import type { AbortSignal } from "scripting";
+import type { TaskNotification } from "../TaskNotifications";
 
 /**
  * 下载任务状态
@@ -42,26 +43,17 @@ export type DownloadProgressCallback = ({
 }: Progress) => void;
 
 /**
- * 下载任务完成回调函数类型
- * @param status 最终状态
- */
-export type DownloadTaskEndCallback = (status: "completed") => void;
-
-/**
  * 下载失败错误类型
  */
 export type DownloadFailedError = Error & {
   status: DownloadStatus | undefined;
 };
 
-/**
- * 下载任务失败回调函数类型
- * @param status 最终状态
- */
-export type DownloadTaskFailedCallback = (
-  status: Exclude<DownloadStatus, "completed">,
-  err: DownloadFailedError
-) => void;
+export type DownloadTaskTransition =
+  | { kind: "status"; status: DownloadStatus }
+  | { kind: "paused"; status: "paused"; error: unknown }
+  | { kind: "failed"; status: Exclude<DownloadStatus, "completed">; error: DownloadFailedError };
+export type DownloadTaskNotification = TaskNotification<Progress, DownloadTaskTransition>;
 
 /**
  * 下载任务最终完成回调函数类型（无论成功或失败）
@@ -112,6 +104,7 @@ export type DownloadOutput = (path: string, signal: AbortSignal) => Promise<Down
 export type DownloadExecution = (run: {
   signal: AbortSignal;
   waitForResume: (connectionSignal: AbortSignal) => Promise<void>;
+  pauseOnError: (error: unknown) => void;
   progress: DownloadProgressCallback;
   commit: () => void;
 }) => Promise<void | "cancelled">;

@@ -30,7 +30,7 @@ export const useTestFlightListRows = (catalog: TestFlightCatalogRow[], installed
         row = cached.row
       } else if (source) {
         row = { ...source, id, local, update, cold: !local && source.cold }
-      } else if (local) {
+      } else if (local && update) {
         row = { id, local, update, cold: false }
       } else continue
       next.set(id, { source, row })

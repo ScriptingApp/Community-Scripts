@@ -7,7 +7,6 @@ import type { TestFlightApp } from "../../../services/api/testFlight"
 import { testFlightCardSecondaryText } from "./cardStyles"
 import TestFlightInstallButton, { testFlightInstallLabels } from "./TestFlightInstallButton"
 import { tr } from "../../../localization"
-import type { InstalledTestFlightApp } from "../../../services/api/testFlightUpdates"
 
 function TestFlightOpenButton({ bundleId, title }: { bundleId: string; title: string }) {
   const canOpen = typeof Widget?.openApp === "function" && !Device.isiOSAppOnMac
@@ -16,17 +15,6 @@ function TestFlightOpenButton({ bundleId, title }: { bundleId: string; title: st
       <Text font="subheadline" fontWeight="semibold" foregroundStyle="systemBlue" lineLimit={1}
         frame={{ minWidth: 44, minHeight: 44 }} contentShape="rect">{title}</Text>
     </Button>
-  )
-}
-
-export function InstalledTestFlightAppCard({ app, openTitle }: { app: InstalledTestFlightApp; openTitle: string }) {
-  const { bundleId, name, version, build } = app
-  return (
-    <AppCardLayout compact name={name ?? bundleId} titleLineLimit={1} icon={{ systemName: "app.dashed" }}
-      accentBackground={<AppCardGlass />} outline={appCardGlassOutline}
-      details={<Text font="footnote" foregroundStyle={testFlightCardSecondaryText} lineLimit={1}>{`${version} (${build})`}</Text>}
-      download={<TestFlightOpenButton bundleId={bundleId} title={openTitle} />}
-    />
   )
 }
 

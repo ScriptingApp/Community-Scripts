@@ -1,9 +1,17 @@
-import { AppEvents, Navigation, Script, useEffect, useState } from "scripting"
+import { Navigation, Script, useEffect } from "scripting"
 import "./polyfill"
 import type { LaunchRequest } from "./hooks/useLaunchAction"
-import { getAppLanguage, onLanguageChange, refreshSystemLanguage } from "./localization"
 import { initServerManager } from "./services/server"
+import { closeRsd } from "./services/rsd"
 import TabViewApp from "./pages"
+
+const readLaunchRequest = (): LaunchRequest | undefined => {
+  const { fileURLs, urls } = Script.queryParameters
+  if (typeof fileURLs === "string") return { kind: "fileURLs", payload: fileURLs }
+  if (typeof urls === "string") return { kind: "urls", payload: urls }
+}
+
+const launchRequest = readLaunchRequest()
 
 function LaunchAction({ request }: { request: LaunchRequest }) {
   const { useLaunchAction } = require("./hooks/useLaunchAction") as typeof import("./hooks/useLaunchAction")
@@ -11,31 +19,16 @@ function LaunchAction({ request }: { request: LaunchRequest }) {
   return null
 }
 
-const { fileURLs, urls } = Script.queryParameters
-const launchRequest: LaunchRequest | undefined = typeof fileURLs === "string"
-  ? { kind: "fileURLs", payload: fileURLs }
-  : typeof urls === "string" ? { kind: "urls", payload: urls } : undefined
-
-const App = () => {
-  const [language, setLanguage] = useState(getAppLanguage)
-  useEffect(() => {
-    initServerManager()
-    const unsubscribe = onLanguageChange(setLanguage)
-    const onPhase = (phase: string) => { if (phase === "active") refreshSystemLanguage() }
-    AppEvents.scenePhase.addListener(onPhase)
-    return () => {
-      unsubscribe()
-      AppEvents.scenePhase.removeListener(onPhase)
-    }
-  }, [])
-
-  const tabs = <TabViewApp language={language} />
-  return launchRequest
-    ? <>{tabs}<LaunchAction request={launchRequest} /></>
-    : tabs
+function App() {
+  useEffect(initServerManager, [])
+  if (!launchRequest) return <TabViewApp />
+  return <><TabViewApp /><LaunchAction request={launchRequest} /></>
 }
 
 Navigation.present({
   element: <App />,
   modalPresentationStyle: "overFullScreen"
-}).then(() => Script.exit())
+}).finally(async () => {
+  await closeRsd()
+  Script.exit()
+})

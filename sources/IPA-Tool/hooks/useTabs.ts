@@ -39,6 +39,12 @@ export const useTabs = (initialTab: TabValue = getDefaultTab()) => {
 export const getCurrentTab = (): TabValue =>
   (_selection?.value ?? getDefaultTab()) as TabValue
 
+export const subscribeToTabs = (listener: (tab: number) => void) => {
+  const selection = _selection
+  selection?.subscribe(listener)
+  return () => selection?.unsubscribe(listener)
+}
+
 /**
  * 全局切换 Tab（任意位置可调用）
  *

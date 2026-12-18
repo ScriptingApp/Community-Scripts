@@ -144,7 +144,7 @@ export const enqueueTestFlightStream = async (account: string, app: TestFlightAp
       if (existing.down.installMode !== "stream")
         throw new Error(tr("此构建已有下载任务，请在「下载」页查看"))
       if (controlExisting && existing.status &&
-          ["downloading", "paused", "interrupted", "failed", "cancelled"].includes(existing.status))
+          ["fetching", "downloading", "paused", "interrupted", "failed", "cancelled"].includes(existing.status))
         startDownload(key, existing.down)
       return
     }

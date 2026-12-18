@@ -8,7 +8,7 @@ import type {
 type PurchasedAppUpdateListeners = Map<string, Set<() => void>>
 
 /** 原地补充唯一源数据，并只通知对应 App 的卡片重新渲染。 */
-export function usePurchasedAppUpdates(items: PurchasedAppItem[]) {
+export const usePurchasedAppUpdates = (items: PurchasedAppItem[], onUpdated: () => void) => {
   const itemsRef = useRef(items)
   const listenersRef = useRef<PurchasedAppUpdateListeners>(new Map())
   itemsRef.current = items
@@ -32,7 +32,8 @@ export function usePurchasedAppUpdates(items: PurchasedAppItem[]) {
     if (!Object.keys(fieldsToFill).length) return
     Object.assign(item, fieldsToFill)
     listeners?.forEach(listener => listener())
-  }, [])
+    onUpdated()
+  }, [onUpdated])
 
   const registerUpdate = useCallback<RegisterPurchasedAppUpdate>(
     (appId, listener) => {

@@ -1,6 +1,6 @@
 import { Button, EmptyView, Image, Navigation, NavigationLink, NavigationStack, ZStack, useEffect, useRef, useState } from "scripting"
 import CloseButton from "../../components/CloseButton"
-import { PageBackground } from "../../components/EditableGlassListPipeline"
+import { PageBackground } from "../../components/PageBackground"
 import { useAuth } from "../../hooks/useAuth"
 import { readAuthAccounts } from "../../services/api/auth"
 import AccountCards from "./AccountCards"

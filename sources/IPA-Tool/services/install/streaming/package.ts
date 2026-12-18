@@ -6,20 +6,17 @@ import type { StoreAuthorization } from "../../downloadMaterials"
 import { getIPAAppRoot, getSinfDestinations } from "../../tool/ipaLayout"
 import { buildTestFlightMetadata, readTestFlightSinf,
   type TestFlightAuthorization } from "../../tool/testFlightAuthorization"
-import { crc32, invalidZip, localExtraSize, maximumMetadataSize, nativeData, readZipIndex, readZipPlist,
+import { checkZipPlistSize, crc32, decodeZipPlist, invalidZip, localExtraSize, maximumMetadataSize,
+  nativeData, readZipIndex, readZipPlist,
   type ReadZipRange, type ZipEntry } from "./zipIndex"
 
-const frameSize = 16 * 1024
+const frameSize = 64 * 1024 - 4
+const batchSize = 32 * (frameSize + 4)
 const encoder = new TextEncoder()
 
 type RecordDetails = Pick<ZipEntry, "crc" | "compressed" | "expanded" | "method" | "mode" | "time" | "date">
-type StreamEntry = { header: Data; content: Data | ZipEntry }
-
-const integer = (number: number) => {
-  const bytes = new Uint8Array(4)
-  new DataView(bytes.buffer).setUint32(0, number, true)
-  return nativeData(bytes)
-}
+type StoredRecord = { header: Uint8Array; content: Data }
+type FileRecord = { header: Uint8Array; entry: ZipEntry }
 
 const makeHeader = (name: string, details: RecordDetails) => {
   const path = encoder.encode(name)
@@ -41,7 +38,7 @@ const makeHeader = (name: string, details: RecordDetails) => {
   view.setUint16(30 + path.length, 0x5a53, true)
   view.setUint16(32 + path.length, 2, true)
   view.setUint16(34 + path.length, details.mode, true)
-  return nativeData(header)
+  return header
 }
 
 const binaryPlist = (value: Record<string, unknown>) => {
@@ -50,7 +47,7 @@ const binaryPlist = (value: Record<string, unknown>) => {
   return nativeData(bytes)
 }
 
-const storedRecord = (name: string, content: Data, checksum: number): StreamEntry => ({
+const storedRecord = (name: string, content: Data, checksum: number): StoredRecord => ({
   content, header: makeHeader(name, { method: 0, crc: checksum, compressed: content.size, expanded: content.size,
     mode: name.endsWith("/") ? 0o40755 : 0o100644, date: 33, time: 0 }),
 })
@@ -102,20 +99,26 @@ const testFlightSinfDestinations = async (root: string, entries: ZipEntry[], rea
 export const prepareStreamPackage = async (
   down: DownloadTaskDown, authorization: StoreAuthorization | TestFlightAuthorization, size: number, read: ReadZipRange,
 ) => {
-  const entries = await readZipIndex(size, read)
+  const index = await readZipIndex(size, read)
+  const { entries } = index
   const root = getIPAAppRoot(entries.map(entry => entry.name))
   const infoEntry = entries.find(entry => entry.name === `${root}Info.plist`)
   if (!infoEntry) throw invalidZip()
-  const info = await readZipPlist(infoEntry, read) as Record<string, unknown> | null
-  if (info?.CFBundleIdentifier !== down.bundleId || !down.buildNumber || String(info?.CFBundleVersion) !== down.buildNumber)
-    throw new Error(tr("直装包与目标构建不匹配"))
+  checkZipPlistSize(infoEntry)
+  const verifyBuild = (content: Data) => {
+    const info = decodeZipPlist(infoEntry, content) as Record<string, unknown> | null
+    if (info?.CFBundleIdentifier !== down.bundleId || !down.buildNumber || String(info?.CFBundleVersion) !== down.buildNumber)
+      throw new Error(tr("直装包与目标构建不匹配"))
+  }
   const destinations = "metadata" in authorization
     ? storeSinfDestination(root, entries)
-    : await testFlightSinfDestinations(root, entries, read)
+    : await testFlightSinfDestinations(root, entries, index.read)
   const stem = root.slice("Payload/".length, -".app/".length)
   const { metadata, metadataBytes, sinf } = streamAuthorization(down, authorization, stem)
   if (!sinf.size || sinf.size > maximumMetadataSize) throw invalidZip()
   const files = entries.filter(entry => entry.name.startsWith(root) && !entry.name.endsWith("/"))
+  const sourceLength = files[files.length - 1].limit
+  const sourceTail = sourceLength > index.tailOffset ? index.tail.slice(0, sourceLength - index.tailOffset) : undefined
   const existingFiles = new Set(files.map(entry => entry.name))
   if (files.some(entry => entry.name.endsWith(".sinf"))) throw invalidZip()
 
@@ -140,7 +143,7 @@ export const prepareStreamPackage = async (
   })
   const empty = nativeData(new Uint8Array())
   const sinfCrc = dataCrc(sinf)
-  const records = [
+  const prelude = [
     storedRecord("META-INF/", empty, 0),
     storedRecord("META-INF/com.apple.ZipMetadata.plist", zipMetadata, dataCrc(zipMetadata)),
     storedRecord(`${wrapper}/`, empty, 0),
@@ -148,15 +151,17 @@ export const prepareStreamPackage = async (
     storedRecord(`${wrapper}/Payload/`, empty, 0),
     ...[...directories].sort().map(path => storedRecord(`${wrapper}/${path}`, empty, 0)),
     ...[...destinations].sort().map(path => storedRecord(`${wrapper}/${path}`, sinf, sinfCrc)),
-    ...files.map(entry => ({ header: makeHeader(`${wrapper}/${entry.name}`, { ...entry, mode: entry.mode || 0o100644 }),
-      content: entry })),
   ]
-  const rawBytes = 4 + records.reduce((sum, { header, content }) =>
-    sum + header.size + ("offset" in content ? content.compressed : content.size), 0)
+  const records = files.map(entry => ({
+    header: makeHeader(`${wrapper}/${entry.name}`, { ...entry, mode: entry.mode || 0o100644 }), entry,
+  }))
+  const rawBytes = 4 + prelude.reduce((sum, { header, content }) => sum + header.length + content.size, 0) +
+    records.reduce((sum, { header, entry }) => sum + header.length + entry.compressed, 0)
   return {
-    wrapper, metadata, sinf, expandedBytes, recordCount, sinfCount: destinations.size,
+    wrapper, metadata, sinf, expandedBytes, recordCount, sinfCount: destinations.size, sourceLength, sourceTail,
     wireBytes: rawBytes + Math.ceil(rawBytes / frameSize) * 4,
-    stream: (source: AsyncIterable<Data>, signal?: AbortSignal) => streamRecords(source, size, records, signal),
+    stream: (source: AsyncIterable<Data>, signal?: AbortSignal) =>
+      streamRecords(source, sourceLength, prelude, records, infoEntry, verifyBuild, signal),
   }
 }
 
@@ -198,6 +203,12 @@ class StreamCursor {
     for await (const part of this.read(length)) void part
   }
 
+  async take(length: number) {
+    const parts: Data[] = []
+    for await (const part of this.read(length)) parts.push(part)
+    return parts.length === 1 ? parts[0] : Data.combine(parts)
+  }
+
   async finish(size: number) {
     await this.discard(size - this.position)
     if (this.chunk && this.chunk.size !== this.offset) throw invalidZip()
@@ -216,44 +227,65 @@ class StreamCursor {
   }
 }
 
-async function* streamRecords(source: AsyncIterable<Data>, size: number, records: StreamEntry[], signal?: AbortSignal) {
+async function* streamRecords(source: AsyncIterable<Data>, size: number, prelude: StoredRecord[], records: FileRecord[],
+  infoEntry: ZipEntry, verifyBuild: (content: Data) => void, signal?: AbortSignal,
+) {
   const cursor = new StreamCursor(source, signal)
-  let pieces: Data[] = []
-  let buffered = 0
-  const takeFrame = () => {
-    const frame = Data.combine([integer(buffered), ...pieces])
-    pieces = []
-    buffered = 0
-    return frame
+  let chunk = new Uint8Array(frameSize + 4)
+  let view = new DataView(chunk.buffer)
+  let written = 0
+  let frameBytes = 0
+  const appendNative = (data: Data) => {
+    const bytes = data.toUint8Array()
+    if (!bytes || bytes.length !== data.size) throw invalidZip()
+    return append(bytes)
   }
-  function* append(data: Data) {
-    let offset = 0
-    while (offset < data.size) {
+  const sealFrame = () => {
+    view.setUint32(written - frameBytes - 4, frameBytes, true)
+    frameBytes = 0
+  }
+  function* append(bytes: Uint8Array) {
+    for (let offset = 0; offset < bytes.length;) {
       signal?.throwIfAborted()
-      const count = Math.min(frameSize - buffered, data.size - offset)
-      pieces.push(count === data.size ? data : data.slice(offset, offset + count))
-      buffered += count
+      if (!frameBytes) written += 4
+      const count = Math.min(frameSize - frameBytes, bytes.length - offset)
+      chunk.set(count === bytes.length ? bytes : bytes.subarray(offset, offset + count), written)
+      written += count
+      frameBytes += count
       offset += count
-      if (buffered === frameSize) yield takeFrame()
+      if (frameBytes === frameSize) sealFrame()
+      if (written !== chunk.length) continue
+      yield chunk
+      chunk = new Uint8Array(batchSize)
+      view = new DataView(chunk.buffer)
+      written = 0
     }
   }
   try {
-    for (const { header, content } of records) {
-      if ("offset" in content) {
-        await cursor.discard(content.offset - cursor.position)
-        const localHeader: Data[] = []
-        for await (const part of cursor.read(30 + content.nameSize)) localHeader.push(part)
-        await cursor.discard(localExtraSize(content, Data.combine(localHeader)))
-        yield* append(header)
-        for await (const part of cursor.read(content.compressed)) yield* append(part)
-      } else {
-        yield* append(header)
-        yield* append(content)
+    const firstPayload = records.findIndex(({ entry }) => entry.compressed > 0)
+    for (const [index, { header, entry }] of records.entries()) {
+      await cursor.discard(entry.offset - cursor.position)
+      const localHeader = await cursor.take(30 + entry.nameSize)
+      await cursor.discard(localExtraSize(entry, localHeader))
+      if (index < firstPayload) continue
+      const initial = entry === infoEntry ? await cursor.take(entry.compressed) :
+        index === firstPayload ? await cursor.take(1) : undefined
+      if (entry === infoEntry && initial) verifyBuild(initial)
+      if (index === firstPayload) {
+        for (const record of prelude) {
+          yield* append(record.header)
+          if (record.content.size) yield* appendNative(record.content)
+        }
+        for (let previous = 0; previous < index; previous++) yield* append(records[previous].header)
       }
+      yield* append(header)
+      if (initial) yield* appendNative(initial)
+      for await (const part of cursor.read(entry.compressed - (initial?.size ?? 0))) yield* appendNative(part)
     }
     await cursor.finish(size)
-    yield* append(integer(0x02014b50))
-    if (buffered) yield takeFrame()
+    yield* append(Uint8Array.of(0x50, 0x4b, 0x01, 0x02))
+    if (frameBytes) sealFrame()
+    if (written) yield chunk.subarray(0, written)
   } finally {
     await cursor.close()
   }

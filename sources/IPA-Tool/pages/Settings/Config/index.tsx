@@ -10,6 +10,8 @@ import { AppConfig } from "../../../constants/AppConfig"
 import { DownloadConfigSection } from "./DownloadConfigSection";
 import { NotificationConfigSection } from "./NotificationConfigSection";
 import { InstallConfigSection } from "./InstallConfigSection";
+import { ConfigSection } from "./ConfigSection";
+import { DevicePairingCard, devicePairingCopy } from "../../../components/DevicePairing/DevicePairingCard";
 import { AppearanceConfigSection } from "./AppearanceConfigSection";
 import { ExperimentalConfigSection } from "./ExperimentalConfigSection";
 import { ConfigurationSyncSection } from "./ConfigurationSyncSection";
@@ -17,7 +19,7 @@ import { LanguageConfigSection } from "./LanguageConfigSection";
 import { ResetConfigButton } from "./ResetConfigButton";
 import { useLoginToast } from "../../../hooks";
 import { reloadPersistedAuth } from "../../../hooks/useAuth";
-import { PageBackground } from "../../../components/EditableGlassListPipeline";
+import { PageBackground } from "../../../components/PageBackground";
 import { getAppLanguage, onLanguageChange, tr } from "../../../localization"
 
 /**
@@ -66,8 +68,11 @@ const ConfigView = ({ dismiss }: { dismiss: () => void }) => {
             initialValue={AppConfig.install}
             onChange={value => (AppConfig.install = value)}
           />
+          <ConfigSection title={tr("设备配对")} glassInteractive={false}>
+            <DevicePairingCard showToast={showToast} copy={devicePairingCopy()} />
+          </ConfigSection>
           {/* 底部重置按钮 */}
-          <ResetConfigButton showToast={showToast} dismiss={dismiss} />
+          <ResetConfigButton title={tr("重置应用")} showToast={showToast} dismiss={dismiss} />
         </List>
       </ZStack>
     </NavigationStack>

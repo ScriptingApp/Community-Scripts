@@ -4,11 +4,11 @@
  * TabView 根组件 (iOS 18+ Tab API)
  * 管理搜索、已购、TestFlight、下载和账号页面的 Tab 导航
  */
-import { TabView, Tab as TabItem, useEffect, useMemo, useState } from "scripting";
+import { AppEvents, TabView, Tab as TabItem, useEffect, useMemo, useState, type ScenePhase } from "scripting";
 
 import SearchView from "./SearchNext";
 import PurchasedAppsView from "./PurchasedApps";
-import DownloadV2View from "./Download";
+import DownloadView from "./Download";
 import SettingsView from "./Settings";
 import TestFlightView from "./TestFlight";
 import { createTestFlightCatalogPreload } from "./TestFlight/catalog/catalogPreload";
@@ -16,9 +16,23 @@ import { useTestFlightUpdateChecks, useTestFlightUpdateCount } from "./TestFligh
 import { createTestFlightListMotion } from "./TestFlight/catalog/testFlightListMotion";
 import { useActiveDownloadCount } from "../hooks/useDownloadCount";
 import { Tab, useTabs } from "../hooks/useTabs";
-import { tr, type AppLanguage } from "../localization";
+import { getAppLanguage, onLanguageChange, refreshSystemLanguage, tr } from "../localization";
+import { useDevicePairingToast } from "../components/DevicePairing/useDevicePairingToast";
 
-export default function TabViewApp({ language }: { language?: AppLanguage } = {}) {
+export default function TabViewApp() {
+  const [language, setLanguage] = useState(getAppLanguage);
+  useEffect(() => {
+    const unsubscribe = onLanguageChange(setLanguage);
+    const onPhase = (phase: ScenePhase) => {
+      if (phase === "active") refreshSystemLanguage();
+    };
+    AppEvents.scenePhase.addListener(onPhase);
+    return () => {
+      unsubscribe();
+      AppEvents.scenePhase.removeListener(onPhase);
+    };
+  }, []);
+
   const activeDownloadCount = useActiveDownloadCount();
   const refreshUpdates = useTestFlightUpdateChecks();
   const selection = useTabs();
@@ -38,9 +52,11 @@ export default function TabViewApp({ language }: { language?: AppLanguage } = {}
   }, [selection, testFlightMotion]);
   const isMac = Device.isiOSAppOnMac;
   const usesTabSearch = !isMac && Number.parseInt(Device.systemVersion, 10) >= 26;
+  const pairingToast = useDevicePairingToast();
 
   return (
     <TabView
+      toast={pairingToast}
       selection={selection}
       tabBarMinimizeBehavior={usesTabSearch && Device.isiPhone ? "never" : "automatic"}
       tabViewStyle="sidebarAdaptable"
@@ -52,7 +68,7 @@ export default function TabViewApp({ language }: { language?: AppLanguage } = {}
         value={Tab.Download}
         badge={activeDownloadCount}
       >
-        <DownloadV2View language={language} />
+        <DownloadView language={language} />
       </TabItem>
 
       <TabItem

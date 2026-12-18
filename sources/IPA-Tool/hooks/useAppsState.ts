@@ -5,7 +5,8 @@ import { AppResources } from "../constants/AppResources"
 import { PLATFORM, type Platform } from "../constants/Platform"
 import { cleanupOrphanRows } from "../modules/AppDB"
 import { appFileStamp, cachedTestFlightFingerprint, readAppFileMetadata } from "../utils/appsFilesStore"
-import { downloadTaskKey, ipaPath, packageKey, zipPath } from "../utils/downloadPaths"
+import { downloadTaskKey, ipaPath, packageKey, zipFileName, zipPath } from "../utils/downloadPaths"
+import { readStartupDownloadDirectory, removeOrphanDownloadZips } from "../utils/downloadDirectory"
 import { hasTestFlightBuild } from "../utils/testFlightPackage"
 import { isDefaultTestFlightTask } from "../utils/testFlightIdentity"
 import type { TestFlightEnvironment } from "../types/TestFlightEnvironment"
@@ -42,10 +43,21 @@ export type DownloadTaskState = {
   errorMessage?: string
   localPath?: string
   localSize?: number
-  downloadOrder?: number
   installMayHaveCompleted?: boolean
 }
 export type DownloadTasksState = Record<string, DownloadTaskState>
+
+const taskFields = {
+  down: true, deletedDownload: true, status: true, errorMessage: true,
+  localPath: true, localSize: true, installMayHaveCompleted: true,
+} satisfies Record<keyof DownloadTaskState, true>
+const taskFieldNames = Object.keys(taskFields) as (keyof DownloadTaskState)[]
+
+const readTaskFields = (task: DownloadTaskState): DownloadTaskState => {
+  const currentFields = taskFieldNames.filter(field => Object.hasOwn(task, field))
+  return currentFields.length === Object.keys(task).length ? task
+    : Object.fromEntries(currentFields.map(field => [field, task[field]])) as DownloadTaskState
+}
 
 // 初始状态
 const initState: DownloadTasksState = {}
@@ -108,7 +120,6 @@ const restoreStreamTask = (state: DownloadTaskState): DownloadTaskState => {
     down: state.down, status,
     errorMessage: state.errorMessage,
     installMayHaveCompleted: state.installMayHaveCompleted === true || undefined,
-    downloadOrder: state.downloadOrder,
   }
 }
 
@@ -136,7 +147,9 @@ const restoreDownloadTasks = () => {
   const appsState = useAppsHook.getState()
   const restoredTasks: DownloadTasksState = {}
   let changed = false
-  for (const [key, appState] of Object.entries(appsState)) {
+  for (const [key, storedTask] of Object.entries(appsState)) {
+    const appState = readTaskFields(storedTask)
+    changed ||= appState !== storedTask
     if (appState.deletedDownload) {
       if (appState.status === "deleted" && !appState.down && isCurrentTestFlightTask(key, appState.deletedDownload)) {
         restoredTasks[key] = appState
@@ -202,6 +215,7 @@ void cleanupOrphanRows(AppConfig.file.folder, protectedSqlIds)
 /** 启动清理完成后才允许保存新材料。 */
 export const downloadCleanupReady = Promise.try(async () => {
   const folder = AppConfig.file.folder
+  const directory = readStartupDownloadDirectory(folder)
   const lookup = [...new Set([...pendingTestFlightRestore.values()].flatMap(({ down }) =>
     down.folder === folder ? [packageKey(down)] : []))]
   const cached = lookup.length ? await readAppFileMetadata(lookup).catch(() => undefined) : undefined
@@ -245,7 +259,9 @@ export const downloadCleanupReady = Promise.try(async () => {
       })
     }
   }
+  const protectedNames = new Set<string>()
   for (const down of deletedDownloads) {
+    if (down.folder === folder && down.externalVersionId) protectedNames.add(zipFileName(down))
     if (clearDeletedZip(down)) {
       useAppsHook.setState(prev => Object.fromEntries(Object.entries(prev).filter(([, state]) =>
         !(state.status === "deleted" && state.deletedDownload &&
@@ -255,10 +271,14 @@ export const downloadCleanupReady = Promise.try(async () => {
   const activeKeys = new Set<string>()
   for (const { down, status } of Object.values(useAppsHook.getState())) {
     if (!down || down.installMode === "stream" || status === "deleted" || status === "completed") continue
+    if (down.folder === folder) protectedNames.add(zipFileName(down))
     const key = downloadMaterialKey(down)
     if (key) activeKeys.add(key)
   }
-  await pruneDownloadMaterials(activeKeys)
+  await Promise.all([
+    pruneDownloadMaterials(activeKeys),
+    removeOrphanDownloadZips(directory, protectedNames),
+  ])
 })
 // 显式消费者仍会收到拒绝；这里仅避免页面尚未续传时出现未处理 Promise。
 void downloadCleanupReady.catch(error => console.log(tr("下载材料初始化失败：{0}", String(error))))
@@ -290,12 +310,13 @@ export const setAppStatus = (id: string, status: DownloadStatus, errorMessage?: 
       if (stamp) publishedTestFlightStamps.set(expectedDown, stamp)
     }
     const startsStreamAttempt = expectedDown?.installMode === "stream" && status === "fetching"
+    const resumesStream = expectedDown?.installMode === "stream" && status === "downloading" && prev[id]?.status === "paused"
     if (startsStreamAttempt) delete _progress[id]
     return {
       [id]: {
         ...prev[id],
         status,
-        ...(errorMessage !== undefined || startsStreamAttempt ? { errorMessage } : {}),
+        ...(errorMessage !== undefined || startsStreamAttempt || resumesStream ? { errorMessage } : {}),
       },
     }
   })
@@ -307,18 +328,6 @@ export const setAppState = (id: string, prop: Partial<DownloadTaskState>) => {
     throw new Error(tr("TestFlight 下载任务缺少构建版本 ID，未保存任务"))
   useAppsHook.dispatchState(prev => ({
     [id]: { ...prev[id], ...prop, ...(prop.down ? { deletedDownload: undefined } : {}) },
-  }))
-}
-
-/** 静默同步下载页排序：写入持久化状态，不触发订阅刷新 */
-export const setDownloadOrder = (ids: string[]) => {
-  useAppsHook.setState(prev => ({
-    ...prev,
-    ...Object.fromEntries(
-      ids
-        .filter(id => prev[id])
-        .map((id, index) => [id, { ...prev[id], downloadOrder: index }])
-    ),
   }))
 }
 
@@ -377,24 +386,27 @@ export const getProgress = (id: string): Progress =>
   _progress[id] ?? emptyProgress
 
 /** 组件自轮询进度 hook */
-export const useProgress = (id: string, status?: DownloadStatus | string, interval = 100) => {
-  const [, setLocal] = useState<Progress>(() => getProgress(id))
+export const useProgress = (id: string, status?: DownloadStatus | string, interval = 100, shouldRefresh?: () => boolean) => {
+  const snapshot = getProgress(id)
+  const [, setLocal] = useState<Progress>(() => snapshot)
   const isRunning = status === undefined || status === "fetching" || status === "downloading"
 
   useEffect(() => {
-    setLocal(getProgress(id))
-
     if (!isRunning) return
 
-    let active = true
+    let previous = snapshot
+    let timer: ReturnType<typeof setTimeout>
     const poll = () => {
-      if (!active) return
-      setLocal(getProgress(id))
-      setTimeout(poll, interval)
+      const progress = shouldRefresh?.() === false ? previous : getProgress(id)
+      if (progress !== previous) {
+        previous = progress
+        setLocal(progress)
+      }
+      timer = setTimeout(poll, interval)
     }
-    poll()
-    return () => { active = false }
-  }, [id, isRunning, interval])
+    timer = setTimeout(poll, interval)
+    return () => clearTimeout(timer)
+  }, [id, isRunning, interval, shouldRefresh])
 
-  return getProgress(id)
+  return snapshot
 }

@@ -8,9 +8,7 @@
 const units = ["B", "KB", "MB", "GB", "TB", "PB"] as const;
 type SizeUnit = (typeof units)[number];
 
-export const formatSize = (size: number, unit: SizeUnit = "B") => {
-  const currentIndex = Math.max(0, units.indexOf(unit));
-  let bytes = size * 1024 ** currentIndex;
+const formatBytes = (bytes: number, compact: boolean) => {
   let unitIndex = 0;
   while (bytes >= 1024 && unitIndex < units.length - 1) {
     bytes /= 1024;
@@ -22,5 +20,11 @@ export const formatSize = (size: number, unit: SizeUnit = "B") => {
       : bytes < 100
       ? bytes.toFixed(1)
       : Math.round(bytes).toString();
-  return `${formattedSize} ${units[unitIndex]}`;
+  const unit = units[unitIndex];
+  return compact ? `${formattedSize}${unit.charAt(0)}` : `${formattedSize} ${unit}`;
 };
+
+export const formatSize = (size: number, unit: SizeUnit = "B") =>
+  formatBytes(size * 1024 ** Math.max(0, units.indexOf(unit)), false);
+
+export const formatCompactSize = (bytes: number) => formatBytes(bytes, true);

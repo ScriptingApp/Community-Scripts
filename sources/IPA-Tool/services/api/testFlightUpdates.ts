@@ -3,6 +3,7 @@ import { testFlightAccountKey as accountKey, isNewerTestFlightBuild, readInstall
   type InstalledTestFlightApp, type TestFlightApp, type TestFlightBuild, type TestFlightBuildTarget } from "../appleStore"
 
 export { onNativeInstallComplete as onTestFlightInstallationComplete } from "../install"
+export { onRsdPairingChanged as onTestFlightDeviceChanged } from "../rsd"
 export { isNewerTestFlightBuild, onTestFlightUpdateIdentitiesChanged } from "../appleStore"
 export type { InstalledTestFlightApp } from "../appleStore"
 

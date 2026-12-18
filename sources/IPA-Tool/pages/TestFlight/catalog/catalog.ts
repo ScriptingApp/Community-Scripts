@@ -8,9 +8,9 @@ export type TestFlightCatalogRow = Omit<TestFlightCatalogItem, "sourceAccounts">
 export const matchesTestFlightSearch = (app: TestFlightApp, term: string) =>
   [app.name, app.id, app.bundleId].some(value => value.toLowerCase().includes(term))
 
-export type TestFlightListRow = { id: string; cold: boolean; update?: TestFlightUpdate } & (
-  (Omit<TestFlightCatalogRow, "id" | "cold"> & { local?: InstalledTestFlightApp }) |
-  { app?: undefined; local: InstalledTestFlightApp }
+export type TestFlightListRow = { id: string; cold: boolean } & (
+  (Omit<TestFlightCatalogRow, "id" | "cold"> & { local?: InstalledTestFlightApp; update?: TestFlightUpdate }) |
+  { app?: undefined; local: InstalledTestFlightApp; update: TestFlightUpdate }
 )
 
 export const matchesTestFlightListSearch = ({ app, local, update }: TestFlightListRow, term: string) =>

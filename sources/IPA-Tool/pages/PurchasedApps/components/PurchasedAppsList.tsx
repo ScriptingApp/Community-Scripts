@@ -8,6 +8,7 @@ import {
   useRef,
   type CommonViewProps,
   type FunctionComponent,
+  type ScrollPhase,
   type ScrollViewProxy,
   type ScrollViewProps,
   type VirtualNode,
@@ -37,7 +38,8 @@ type PurchasedAppsListProps = {
   cards: VirtualNode[];
   cardIndexes: ReadonlyMap<string, number>;
   dateTargetKeys: ReadonlyMap<string, string>;
-  onVisibilityChange: (ids: string[] | number[]) => void;
+  onVisibilityChange: (indexes: number[]) => void;
+  onScrollPhaseChange: (previous: ScrollPhase, phase: ScrollPhase) => void;
   onRefresh: () => Promise<void>;
 };
 
@@ -47,6 +49,7 @@ export default function PurchasedAppsList({
   cardIndexes,
   dateTargetKeys,
   onVisibilityChange,
+  onScrollPhaseChange,
   onRefresh,
 }: PurchasedAppsListProps) {
   const scrollRef = useRef<ScrollViewProxy | null>(null);
@@ -71,6 +74,7 @@ export default function PurchasedAppsList({
         return (
           <PurchasedScrollView
             scrollDismissesKeyboard="immediately"
+            onScrollPhaseChange={onScrollPhaseChange}
             onScrollTargetVisibilityChange={{
               idType: "string",
               threshold: 0.5,

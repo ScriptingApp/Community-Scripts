@@ -2,6 +2,8 @@ import {
   GeometryReader, Path2D, Rectangle, ZStack, useColorScheme, useEffect, useRef, useState,
   type Rect,
 } from "scripting"
+import { compatibleHDRColor } from "../../../../polyfill/hdrColor"
+import { shaderColorEffect, type ShaderValue } from "../../../../polyfill/shader"
 import type { HistoryArrivalHandoff } from "./TestFlightHistoryMotion"
 import { testFlightSweepColors } from "./TestFlightIconBeamColor"
 import { makeSweepGradient } from "../../../../shaders/sweepProfile"
@@ -112,7 +114,7 @@ export function TestFlightListSweepLayer({ viewport, registry, loading, bindSwee
 function TestFlightListSweep({ viewport, registry, shader, waitForFirstCard, onFinish }: {
   viewport: Rect
   registry: HistorySweepMask
-  shader?: Shader
+  shader?: ShaderValue
   waitForFirstCard: boolean
   onFinish: () => void
 }) {
@@ -163,8 +165,8 @@ function TestFlightListSweep({ viewport, registry, shader, waitForFirstCard, onF
       <Rectangle
         fill={appearance === "dark"
           ? { color: testFlightSweepColors.dark, opacity: 0.48 }
-          : { color: testFlightSweepColors.light, exposureAdjust: 0.9, headroom: 1.9, opacity: 0.9 }}
-        mask={shader ? <Rectangle fill="white" colorEffect={{ shader }} /> : <Rectangle fill={sweepProfile} />}
+          : compatibleHDRColor({ color: testFlightSweepColors.light, opacity: 0.9, exposureAdjust: 0.9, headroom: 1.9 })}
+        mask={shader ? <Rectangle fill="white" {...shaderColorEffect(shader)} /> : <Rectangle fill={sweepProfile} />}
         frame={bandFrame}
         rotationEffect={sweepAngle}
         offset={{ x: moving ? -travel : travel, y: 0 }}

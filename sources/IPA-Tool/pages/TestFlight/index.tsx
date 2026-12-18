@@ -1,7 +1,7 @@
-import { Button, EmptyView, HStack, Image, LazyVStack, NavigationStack, ProgressView, ScrollView, Spacer, Text, ZStack, useCallback, useMemo, useRef, useState } from "scripting"
+import { Button, EmptyView, HStack, Image, LazyVStack, NavigationStack, ProgressView, ScrollView, Spacer, Text, VStack, ZStack, useCallback, useMemo, useRef, useState } from "scripting"
 import CloseButton from "../../components/CloseButton"
 import EmptyState, { SearchEmptyState } from "../../components/EmptyState"
-import { PageBackground } from "../../components/EditableGlassListPipeline"
+import { PageBackground } from "../../components/PageBackground"
 import { GlassBadge, getGlassBadgeTokens } from "../../components/GlassBadge"
 import { useSubmittedListSearch } from "../../hooks/useSubmittedListSearch"
 import type { TestFlightApp } from "../../services/api/testFlight"
@@ -83,12 +83,38 @@ export default function TestFlightView({ language, preload, motion, onRefreshUpd
     : frame.selectionPhase === "catalog" || frame.catalogLoading ? tr("正在加载测试 App") : undefined
   const matchingCount = useMemo(() => term ? rows.filter(row => matchesTestFlightListSearch(row, term)).length : rows.length, [rows, term])
   const showEmptySearch = !!term && !loadingLabel && !matchingCount
+  const showEmptyCatalog = !term && !loadingLabel && !rows.length && !failedAccounts.length
   const showCatalogHeader = !term || !!loadingLabel || matchingCount > 0
   const refreshingLabel = tr("正在刷新 TestFlight")
   const regionOptions = useMemo(() => fallbackRegions.map(({ code, name }) => ({ code, title: tr(name) })), [language])
 
   const openHistory = useCallback((account: string, app: TestFlightApp) =>
     setHistory({ key: ++historyKey.current, account, app }), [])
+
+  const catalogHeader = showCatalogHeader ? <HStack key="catalog-header" spacing={8} padding={{ top: 8 }}>
+    <Image
+      systemName="square.grid.2x2"
+      font="footnote"
+      foregroundStyle="secondaryLabel"
+      accessibilityHidden
+    />
+    <Text font="subheadline" fontWeight="semibold" lineLimit={1} layoutPriority={1} accessibilityAddTraits="isHeader">
+      {tr("测试 App")}</Text>
+    {!loadingLabel ? <GlassBadge style={headerBadgeStyle}>
+      <Text font="footnote" fontWeight="medium" foregroundStyle={headerBadgeTint} accessibilityLabel={tr("{0} 个测试 App", matchingCount)}>
+        {matchingCount}
+      </Text>
+    </GlassBadge> : null}
+    <Spacer minLength={8} />
+    <TestFlightEnvironmentMenu title={tr("切换环境")} defaultTitle={tr("默认")}
+      saveError={tr("无法保存设备环境，请重试")} />
+    <TestFlightFallbackRegionMenu
+      options={regionOptions}
+      title={tr("备用地区")}
+      disabledTitle={tr("不使用备用地区")}
+      saveError={tr("无法保存备用地区，请重试")}
+    />
+  </HStack> : null
 
   return (
     <NavigationStack>
@@ -125,39 +151,21 @@ export default function TestFlightView({ language, preload, motion, onRefreshUpd
         <PageBackground />
         <ScrollView scrollBounceBehavior="basedOnSize" scrollDismissesKeyboard="immediately"
           onScrollPhaseChange={motion.onScrollPhaseChange}>
-          <LazyVStack alignment="leading" spacing={12} padding={{ horizontal: catalogInset, bottom: 16 }} swipeActionsContainer>
-            {showCatalogHeader ? <HStack key="catalog-header" spacing={8} padding={{ top: 8 }}>
-              <Image
-                systemName="square.grid.2x2"
-                font="footnote"
-                foregroundStyle="secondaryLabel"
-                accessibilityHidden
-              />
-              <Text font="subheadline" fontWeight="semibold" lineLimit={1} layoutPriority={1} accessibilityAddTraits="isHeader">
-                {tr("测试 App")}</Text>
-              {!loadingLabel ? <GlassBadge style={headerBadgeStyle}>
-                <Text font="footnote" fontWeight="medium" foregroundStyle={headerBadgeTint} accessibilityLabel={tr("{0} 个测试 App", matchingCount)}>
-                  {matchingCount}
-                </Text>
-              </GlassBadge> : null}
-              <Spacer minLength={8} />
-              <TestFlightEnvironmentMenu title={tr("切换环境")} defaultTitle={tr("默认")}
-                saveError={tr("无法保存设备环境，请重试")} />
-              <TestFlightFallbackRegionMenu
-                options={regionOptions}
-                title={tr("备用地区")}
-                disabledTitle={tr("不使用备用地区")}
-                saveError={tr("无法保存备用地区，请重试")}
-              />
-            </HStack> : null}
+          <LazyVStack alignment="leading" spacing={12} padding={{ horizontal: catalogInset, bottom: showEmptyCatalog ? 0 : 16 }}
+            swipeActionsContainer>
+            {showEmptyCatalog ? (
+              <VStack key="catalog-empty" alignment="leading" spacing={12}
+                containerRelativeFrame={{ axes: "vertical", count: 1, spacing: 0 }}>
+                {catalogHeader}
+                <EmptyState title={hasSignedInAccounts ? tr("暂无 Beta App") : tr("登录后查看测试 App")}
+                  systemImage={hasSignedInAccounts ? "shippingbox" : "person.crop.circle"}
+                  frame={{ maxWidth: "infinity", maxHeight: "infinity", alignment: "center" }} />
+              </VStack>
+            ) : catalogHeader}
             {!term && !loadingLabel && failedAccounts.length ? (
               <TestFlightCatalogRetry accounts={failedAccounts} useCatalogJobs={useCatalogJobs}
                 title={tr("无法加载 TestFlight，请重试")} onRetry={refreshAccount} />
             ) : null}
-            {!term && !loadingLabel && !rows.length && !hasSignedInAccounts
-              ? <EmptyState title={tr("登录后查看测试 App")} systemImage="person.crop.circle" /> : null}
-            {!term && !loadingLabel && !rows.length && !failedAccounts.length && hasSignedInAccounts
-              ? <EmptyState title={tr("暂无 Beta App")} systemImage="shippingbox" /> : null}
             <TestFlightCatalogList key={frame.selectedAccount ?? ""} rows={rows} term={term} motion={motion}
               loadingLabel={loadingLabel} onOpenHistory={openHistory} openTitle={tr("打开")}
               selectedAccount={frame.selectedAccount} updateLabel={tr("可更新 {0} 项")} allTitle={tr("全部更新")}

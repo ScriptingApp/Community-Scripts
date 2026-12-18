@@ -96,7 +96,7 @@ node proxy.mjs
 宿主层的缓存开关属于签名会话初始化配置，而不是单次 `sign()` 参数：
 
 ```ts
-const signer = initializeSapSigner(guid, { useCache: true })
+const signer = SapSignerSession.initialize(guid, { useCache: true })
 try {
   const signature1 = await signer.sign(body1)
   const signature2 = await signer.sign(body2)
@@ -105,11 +105,10 @@ try {
 }
 ```
 
-`initializeSapSigner()` 本身是同步的，只保存 `guid` 和缓存策略；第一次缓存未
+`SapSignerSession.initialize()` 是同步的，只保存 `guid` 和缓存策略；第一次缓存未
 命中的 `sign()` 才会真正创建 WebView、启动代理并初始化 WASM。
 
-项目通过 `initializeSapSigner(guid, { useCache })` 获取对应配置的持久化会话；
-不调用 `closeSapSigner()` 就不会销毁该会话。
+购买历史使用独立签名会话，未命中签名缓存时使用前台 WebView。
 
 如果只需要偶发签名，也可以继续使用旧的单次入口：
 
@@ -117,5 +116,4 @@ try {
 const signature = await signSap(body, useCache)
 ```
 
-该入口每次都会独立初始化和关闭，不会长期占用 WebView；需要连续签名时应使用
-`initializeSapSigner()`。
+该入口每次都会独立初始化和关闭，不会长期占用 WebView；需要连续签名时应使用同一个 `SapSignerSession`。

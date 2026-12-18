@@ -1,14 +1,15 @@
 import { Rectangle, RoundedRectangle, TimelineCanvas, ZStack, useColorScheme, useEffect, useMemo, useState } from "scripting"
+import { shaderColorEffect, shaderLayerEffect, type ProjectShaders } from "../../../../polyfill/shader"
 import { makeTestFlightIconBeamDraw, testFlightIconOrbitDuration } from "./TestFlightIconBeam"
 import { makeTestFlightIconBeamColors, testFlightSweepColors } from "./TestFlightIconBeamColor"
 import { useLightLibrary } from "../../../../shaders/useLightLibrary"
 
-function TestFlightShaderOrbit({ size, radius, extent, tint, library }: {
+function TestFlightShaderOrbit({ size, radius, extent, tint, project }: {
   size: number
   radius: number
   extent: number
   tint: typeof testFlightSweepColors[keyof typeof testFlightSweepColors]
-  library: ShaderLibrary
+  project: ProjectShaders
 }) {
   const [rotating, setRotating] = useState(false)
   const animation = useMemo(() => Animation.linear(testFlightIconOrbitDuration).repeatForever(false), [])
@@ -16,23 +17,26 @@ function TestFlightShaderOrbit({ size, radius, extent, tint, library }: {
     const start = setTimeout(() => setRotating(true), 48)
     return () => clearTimeout(start)
   }, [])
-  const shaders = useMemo(() => ({
-    phase: library.shader("testFlightOrbitPhase", [Shader.Argument.boundingRect]),
-    rim: library.shader("testFlightIconRim", [
-      Shader.Argument.boundingRect, Shader.Argument.float(size), Shader.Argument.float(radius), Shader.Argument.color(tint),
-    ]),
-  }), [library, size, radius, tint])
+  const shaders = useMemo(() => {
+    const { library, argument } = project
+    return {
+      phase: library.shader("testFlightOrbitPhase", [argument.boundingRect]),
+      rim: library.shader("testFlightIconRim", [
+        argument.boundingRect, argument.float(size), argument.float(radius), argument.color(tint),
+      ]),
+    }
+  }, [project, size, radius, tint])
   const frame = { width: extent, height: extent }
   return (
     <ZStack
       frame={frame}
-      layerEffect={{ shader: shaders.rim, maxSampleOffset: frame }}
+      {...shaderLayerEffect(shaders.rim, frame)}
     >
       <ZStack
         rotationEffect={rotating ? 360 : 0}
         animation={{ animation, value: rotating }}
       >
-        <Rectangle fill="white" frame={frame} colorEffect={{ shader: shaders.phase }} />
+        <Rectangle fill="white" frame={frame} {...shaderColorEffect(shaders.phase)} />
       </ZStack>
     </ZStack>
   )
@@ -40,7 +44,7 @@ function TestFlightShaderOrbit({ size, radius, extent, tint, library }: {
 
 export function TestFlightIconEdgeLight({ size, radius }: { size: number; radius: number }) {
   const dark = useColorScheme() === "dark"
-  const library = useLightLibrary()
+  const project = useLightLibrary()
   const draw = useMemo(() => makeTestFlightIconBeamDraw(size, radius, makeTestFlightIconBeamColors(dark)), [size, radius, dark])
   const extent = size + 24
   const glowFrame = { width: extent, height: extent }
@@ -71,9 +75,9 @@ export function TestFlightIconEdgeLight({ size, radius }: { size: number; radius
         </ZStack>
       }
     >
-      {library ? <TestFlightShaderOrbit size={size} radius={radius} extent={extent} library={library}
+      {project ? <TestFlightShaderOrbit size={size} radius={radius} extent={extent} project={project}
         tint={dark ? testFlightSweepColors.dark : testFlightSweepColors.light} />
-        : library === null ? <TimelineCanvas draw={draw} frame={glowFrame} opaque={false} /> : null}
+        : project === null ? <TimelineCanvas draw={draw} frame={glowFrame} opaque={false} /> : null}
     </ZStack>
   )
 }

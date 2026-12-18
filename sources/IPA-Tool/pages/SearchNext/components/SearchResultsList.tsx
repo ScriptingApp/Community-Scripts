@@ -1,32 +1,43 @@
-import { ForEach, List, Section, VStack, useMemo, type CommonViewProps, type ListProps } from "scripting"
-import SearchResultRow from "../../../components/SearchResultRow"
+import { ForEach, List, VStack, useEffect, useObservable, type CommonViewProps } from "scripting"
+import SearchResultRow from "./SearchResultRow"
 import type { AppVersionListProps } from "../../../components/AppVersionList"
-import type { SearchCard } from "../model/searchCards"
+import type { AppLanguage } from "../../../localization"
+import type { SearchResultItems } from "../model/searchCards"
 
 type Props = {
-  items: Observable<SearchCard[]>
-  presented: boolean
+  items: SearchResultItems
+  language?: AppLanguage
   onOpenHistory: (history: AppVersionListProps) => void
-  listProps: Omit<ListProps & CommonViewProps, "children">
+  presented: boolean
+  scrollProps: Pick<CommonViewProps, "scrollEdgeEffectStyle" | "toolbarVisibility" | "toast" | "searchable" | "onSubmit">
 }
 
-export default function SearchResultsList({ items, presented, onOpenHistory, listProps }: Props) {
-  // 搜索框/toast 等 List 宿主更新不重新生成原生行集合及 builder。
-  const results = useMemo(() => (
-    <Section>
-      <ForEach data={items} builder={(card, index) => (
-        <SearchResultRow key={card.id} card={card} onOpenHistory={onOpenHistory}
-          listRowInsets={index === 0 ? { top: 0, leading: 16, bottom: 16, trailing: 16 } : undefined} />
-      )} />
-    </Section>
-  ), [items, onOpenHistory])
+const cardInset = 16
+const topContentMargin = { edges: "top", insets: 0, placement: "scrollContent" } as const
+const rowInsets = { top: 0, leading: cardInset, bottom: 0, trailing: cardInset }
+
+export default function SearchResultsList({ items, language, onOpenHistory, presented, scrollProps }: Props) {
+  const rows = useObservable(() => items.value)
+
+  useEffect(() => {
+    const unsubscribe = items.subscribe(cards => rows.setValue(cards))
+    if (items.value !== rows.value) rows.setValue(items.value)
+    return unsubscribe
+  }, [items, rows])
+
   return (
     <VStack spacing={0} frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
       opacity={presented ? 1 : 0}
       allowsHitTesting={presented} accessibilityHidden={!presented}
       animation={{ animation: Animation.smooth({ duration: 0.28 }), value: presented }}>
-      <List scrollContentBackground="hidden" listStyle="plain" listRowSpacing={-15}
-        scrollDismissesKeyboard="immediately" {...listProps}>{results}</List>
+      <List listStyle="plain" listRowSpacing={cardInset} scrollContentBackground="hidden"
+        scrollDisabled={!presented} scrollDismissesKeyboard="immediately"
+        contentMargins={topContentMargin} {...scrollProps}>
+        <ForEach data={rows} builder={card => (
+          <SearchResultRow key={card.id} card={card} language={language} listRowInsets={rowInsets}
+            onOpenHistory={onOpenHistory} />
+        )} />
+      </List>
     </VStack>
   )
 }

@@ -1,17 +1,17 @@
 import type { AbortSignal } from "scripting";
 import { AppConfig, defaultConfig } from "../../constants/AppConfig";
 import { withRSDInstallation, type RunRSDInstallation } from "./deviceInstall";
+import type { LocalInstallPackage } from "../rsd";
 import { tr } from "../../localization"
 
 export { onNativeInstallComplete } from "./events";
 export type { InstallProgress, RunRSDInstallation } from "./deviceInstall";
 
-type InstallItem = {
+type InstallItem = LocalInstallPackage & {
   name: string;
   bundleId: string;
   displayVersion: string;
   fileName: string;
-  path: string;
 };
 
 function openManifest(item: InstallItem) {
@@ -25,13 +25,13 @@ function openManifest(item: InstallItem) {
   );
 }
 
-export async function installApp(
+export const installApp = async (
   item: InstallItem,
   signal: AbortSignal,
   presentNative: (run: RunRSDInstallation) => Promise<void>,
-): Promise<void> {
+): Promise<void> => {
   if (AppConfig.install.method === "loopback" &&
-      await withRSDInstallation(item.path, signal, presentNative)) return;
+      await withRSDInstallation(item, signal, presentNative)) return;
   signal.throwIfAborted();
   if (!(await openManifest(item))) console.warn(tr("安装：无法打开 itms-services"), item.fileName);
 }

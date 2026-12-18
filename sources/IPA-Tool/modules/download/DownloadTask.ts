@@ -1,20 +1,21 @@
-import { AbortController, Path, fetch } from "scripting";
+import { AbortController, Path, fetch, type AbortSignal } from "scripting";
 import { EventBus } from "../EventBus";
+import { TaskNotifications } from "../TaskNotifications";
 
 import type {
   DownloadTaskStartCallback,
   DownloadStatus,
-  DownloadProgressCallback,
-  DownloadTaskEndCallback,
-  DownloadTaskFailedCallback,
+  DownloadTaskNotification,
+  DownloadTaskTransition,
   DownloadTaskFinallyCallback,
   DownloadTaskOptions,
   DownloadFailedError,
   DownloadExecution,
   DownloadOutput,
   DownloadWriter,
+  Progress,
 } from "./types";
-import { tr } from "../../localization"
+import { tr } from "../../localization";
 
 const DEFAULT_FETCH_TIMEOUT_SECONDS = 10;
 
@@ -43,10 +44,8 @@ const getTotalSize = (
 };
 
 const validateOutputResponse = (response: Awaited<ReturnType<typeof fetch>>, offset: number, total: number) => {
-  if (!offset) {
-    if (response.status !== 200) throw new Error(tr("TestFlight 下载未返回完整资源"));
-    return;
-  }
+  if (!offset && response.status !== 200) throw new Error(tr("TestFlight 下载未返回完整资源"));
+  if (!offset) return;
   const range = response.headers.get("content-range")?.match(/^bytes (\d+)-(\d+)\/(\d+)$/i);
   const encoding = response.headers.get("content-encoding");
   if (response.status !== 206 || !range || Number(range[1]) !== offset ||
@@ -59,6 +58,7 @@ export class DownloadTask {
   static #rootDir = FileManager.documentsDirectory;
 
   private bus = new EventBus();
+  private notifications = new TaskNotifications<Progress, DownloadTaskTransition>();
   #controller = new DownloadAbortController();
   #run?: Promise<void>;
   #output?: DownloadOutput;
@@ -81,6 +81,53 @@ export class DownloadTask {
 
   get occupiesSlot() {
     return this.#holdingSlot || this.status === "downloading" || this.status === "fetching";
+  }
+
+  private updateStatus(status: DownloadStatus) {
+    this.status = status;
+    this.notifications.publish({ kind: "status", status });
+  }
+
+  private async runExecution(execution: DownloadExecution, signal: AbortSignal, assertActive: () => void) {
+    this.downloadedSize = 0;
+    const outcome = await execution({
+      signal,
+      waitForResume: async connectionSignal => {
+        assertActive();
+        connectionSignal.throwIfAborted();
+        while (this.status === "paused") {
+          const resume = Promise.withResolvers<void>();
+          this.#resume = resume.resolve;
+          const abortPause = () => resume.resolve();
+          connectionSignal.addEventListener("abort", abortPause);
+          try {
+            await resume.promise;
+          } finally {
+            connectionSignal.removeEventListener("abort", abortPause);
+            this.#resume = undefined;
+          }
+          assertActive();
+          connectionSignal.throwIfAborted();
+        }
+      },
+      pauseOnError: error => {
+        assertActive();
+        this.status = "paused";
+        this.notifications.publish({ kind: "paused", status: "paused", error });
+      },
+      progress: progress => {
+        assertActive();
+        this.downloadedSize = progress.downloaded;
+        this.notifications.progress(progress);
+        if (progress.downloaded > 0 && this.status === "fetching") this.updateStatus("downloading");
+      },
+      commit: () => {
+        assertActive();
+        this.updateStatus("installing");
+      },
+    });
+    if (signal.aborted) return;
+    this.status = outcome === "cancelled" ? "cancelled" : "completed";
   }
 
   /**
@@ -115,13 +162,12 @@ export class DownloadTask {
     if (!isRun || ((this.#output || this.#execution) && this.#removal)) return this;
 
     if (this.status === "paused" && this.#execution) {
-      this.status = "downloading";
+      this.updateStatus(this.downloadedSize > 0 ? "downloading" : "fetching");
       this.#resume?.();
-      this.bus.emit("downloadStatusChange", this.status);
       return this;
     }
 
-    if (this.status === "downloading") {
+    if (this.status === "downloading" || (this.#execution && this.status === "fetching")) {
       this.cancel();
       return this;
     }
@@ -134,53 +180,13 @@ export class DownloadTask {
       if (signal.aborted) throw createAbortError(this.status === "deleted" ? "deleted" : "cancelled");
     };
     let writer: DownloadWriter | undefined;
+    let failure: DownloadFailedError | undefined;
     this.#run = Promise.try(async () => {
       this.bus.emit("downloadStart", this.status, this);
       this.#holdingSlot = !!this.#execution;
-      this.status = "fetching";
-      this.bus.emit("downloadStatusChange", "fetching");
+      this.updateStatus("fetching");
 
-      if (this.#execution) {
-        const outcome = await this.#execution({
-          signal,
-          waitForResume: async connectionSignal => {
-            assertActive();
-            connectionSignal.throwIfAborted();
-            while (this.status === "paused") {
-              const resume = Promise.withResolvers<void>();
-              this.#resume = resume.resolve;
-              const abortPause = () => resume.resolve();
-              connectionSignal.addEventListener("abort", abortPause);
-              try {
-                await resume.promise;
-              } finally {
-                connectionSignal.removeEventListener("abort", abortPause);
-                this.#resume = undefined;
-              }
-              assertActive();
-              connectionSignal.throwIfAborted();
-            }
-          },
-          progress: progress => {
-            assertActive();
-            this.bus.emit("downloadProgress", progress);
-            if (progress.downloaded > 0 && this.status === "fetching") {
-              this.status = "downloading";
-              this.bus.emit("downloadStatusChange", this.status);
-            }
-          },
-          commit: () => {
-            assertActive();
-            this.status = "installing";
-            this.bus.emit("downloadStatusChange", this.status);
-          },
-        });
-        if (!signal.aborted) {
-          this.status = outcome === "cancelled" ? "cancelled" : "completed";
-          if (outcome === "cancelled") this.bus.emit("downloadCancel", this.status);
-        }
-        return;
-      }
+      if (this.#execution) return this.runExecution(this.#execution, signal, assertActive);
 
       if (this.#prepare) {
         await this.#prepare();
@@ -195,15 +201,16 @@ export class DownloadTask {
       if (output) {
         this.totalSize = output.totalSize;
         this.downloadedSize = output.offset;
-        this.bus.emit("downloadProgress", {
-          downloaded: output.offset, total: output.totalSize, percent: output.offset / output.totalSize,
+        this.notifications.publish({
+          kind: "progress",
+          value: { downloaded: output.offset, total: output.totalSize, percent: output.offset / output.totalSize },
         });
-        if (output.offset === output.totalSize) {
-          await output.finish(assertActive);
-          assertActive();
-          this.status = "completed";
-          return;
-        }
+      }
+      if (output && output.offset === output.totalSize) {
+        await output.finish(assertActive);
+        assertActive();
+        this.status = "completed";
+        return;
       }
 
       const resp = await fetch(output?.url ?? this.url, {
@@ -224,15 +231,10 @@ export class DownloadTask {
       if (!output && this.downloadedSize > 0 && resp.status !== 206) {
         throw new Error(tr("断点续传请求失败, 请删除下载文件后重新下载"));
       }
-      const markDownloading = () => {
-        this.status = "downloading";
-        this.bus.emit("downloadStatusChange", "downloading");
-      };
+      const markDownloading = () => this.updateStatus("downloading");
       for await (const chunk of resp.dataStream) {
         assertActive();
         if (!chunk.size) continue;
-        if (!writer && this.status === "fetching") markDownloading();
-
         if (this.status !== "fetching" && this.status !== "downloading") {
           throw Object.assign({status: this.status ?? "failed"}, new Error(tr("下载失败")))
         }
@@ -243,7 +245,7 @@ export class DownloadTask {
         else await FileManager.appendData(filePath, chunk);
         assertActive();
         this.downloadedSize += chunk.size;
-        this.bus.emit("downloadProgress", {
+        this.notifications.progress({
           downloaded: this.downloadedSize,
           total: this.totalSize,
           percent: writer
@@ -260,28 +262,29 @@ export class DownloadTask {
       if (writer) assertActive();
       this.status = "completed";
     })
-      .then(() => {
-        if (this.status === "completed") this.bus.emit("downloadEnd", this.status);
-      })
       .catch((err: DownloadFailedError) => {
-        if (signal.aborted || err.name === "AbortError") {
-          if (!signal.aborted)
-            this.status = err.message.replaceAll("AbortError: ","") as DownloadStatus;
-          this.bus.emit("downloadCancel", this.status);
-          console.log(tr("下载任务取消："), err.toString());
-        } else {
+        if (!signal.aborted && err.name !== "AbortError") {
           this.status = err.status ?? "failed";
-          this.bus.emit("downloadFailed", this.status, err);
+          failure = err;
           console.log(tr("下载任务失败："), err.toString());
+          return;
         }
+        if (!signal.aborted) this.status = err.message.replaceAll("AbortError: ", "") as DownloadStatus;
+        console.log(tr("下载任务取消："), err.toString());
       })
       .finally(async () => {
         await writer?.abort().catch(error => console.log(tr("清理下载写入器失败："), String(error)));
         this.#resume?.();
         this.#holdingSlot = false;
+        const status = this.status;
+        if (failure && status !== "completed" && status !== "deleted") {
+          this.notifications.publish({ kind: "failed", status, error: failure });
+        } else {
+          this.notifications.publish({ kind: "status", status });
+        }
+        await Promise.resolve();
         this.#run = undefined;
         this.bus.emit("downloadFinally", this.status, this);
-        this.bus.emit("downloadStatusChange", this.status);
       });
 
     return this;
@@ -306,12 +309,7 @@ export class DownloadTask {
    * 取消下载任务
    */
   cancel(): void {
-    if (this.#execution) {
-      if (this.status !== "downloading") return;
-      this.status = "paused";
-      this.bus.emit("downloadStatusChange", this.status);
-      return;
-    }
+    if (this.#execution && this.status === "downloading") return this.updateStatus("paused");
     // Rename is the completion commit point; a normal pause cannot undo publication.
     // remove() intentionally remains able to abort and clean an already published output.
     if (this.#output && this.publishedOutput) return;
@@ -351,6 +349,7 @@ export class DownloadTask {
    * 通常在任务从管理器中移除时调用
    */
   dispose(): void {
+    this.notifications.clear();
     this.bus.clear();
   }
 
@@ -396,26 +395,6 @@ export class DownloadTask {
   }
 
   /**
-   * 注册下载取消hook
-   * @param cb 下载取消回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  onCancel(cb: (status: "pending") => void): this {
-    this.bus.on("downloadCancel", cb);
-    return this;
-  }
-
-  /**
-   * 移除下载取消hook
-   * @param cb 下载取消回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  offCancel(cb: (status: "pending") => void): this {
-    this.bus.off("downloadCancel", cb);
-    return this;
-  }
-
-  /**
    * 注册下载删除hook
    * @param cb 下载删除回调函数
    * @returns 返回当前实例，支持链式调用
@@ -455,63 +434,8 @@ export class DownloadTask {
     return this;
   }
 
-  /**
-   * 注册下载进度hook
-   * @param cb 下载进度回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  onProgress(cb: DownloadProgressCallback): this {
-    this.bus.on("downloadProgress", cb);
-    return this;
-  }
-
-  /**
-   * 移除下载进度hook
-   * @param cb 下载进度回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  offProgress(cb: DownloadProgressCallback): this {
-    this.bus.off("downloadProgress", cb);
-    return this;
-  }
-
-  /**
-   * 注册下载任务完成hook
-   * @param cb 下载（成功）回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  onEnd(cb: DownloadTaskEndCallback): this {
-    this.bus.on("downloadEnd", cb);
-    return this;
-  }
-
-  /**
-   * 移除下载任务完成hook
-   * @param cb 下载（成功）回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  offEnd(cb: DownloadTaskEndCallback): this {
-    this.bus.off("downloadEnd", cb);
-    return this;
-  }
-
-  /**
-   * 注册下载任务失败hook
-   * @param cb 下载（失败）回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  onFailed(cb: DownloadTaskFailedCallback): this {
-    this.bus.on("downloadFailed", cb);
-    return this;
-  }
-
-  /**
-   * 移除下载任务失败hook
-   * @param cb 下载（失败）回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  offFailed(cb: DownloadTaskFailedCallback): this {
-    this.bus.off("downloadFailed", cb);
+  onNotification(listener: (event: DownloadTaskNotification) => void): this {
+    this.notifications.subscribe(listener);
     return this;
   }
 
@@ -532,26 +456,6 @@ export class DownloadTask {
    */
   offFinally(cb: DownloadTaskFinallyCallback): this {
     this.bus.off("downloadFinally", cb);
-    return this;
-  }
-
-  /**
-   * 监听任务状态变化
-   * @param cb 任务状态变化回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  onStatusChange(cb: (status: DownloadStatus) => void): this {
-    this.bus.on("downloadStatusChange", cb);
-    return this;
-  }
-
-  /**
-   * 移除任务状态变化hook
-   * @param cb 任务状态变化回调函数
-   * @returns 返回当前实例，支持链式调用
-   */
-  offStatusChange(cb: (status: DownloadStatus) => void): this {
-    this.bus.off("downloadStatusChange", cb);
     return this;
   }
 

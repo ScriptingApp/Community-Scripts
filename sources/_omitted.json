@@ -32,11 +32,11 @@
     ],
     [
       "shaders/TestFlightLights.iphoneos.metallib",
-      35095
+      28028
     ],
     [
       "shaders/TestFlightLights.iphonesimulator.metallib",
-      35207
+      28108
     ],
     [
       "web-sap-signer/runtime/sap.wasm",

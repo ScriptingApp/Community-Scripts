@@ -1,53 +1,53 @@
 {
-  "remoteResource" : {
-    "url" : "https:\/\/github.com\/ScriptingApp\/Community-Scripts\/raw\/refs\/heads\/main\/IPA-Tool-3.0.scripting",
-    "autoUpdateInterval" : null,
-    "hash" : "9cb7d9787e62ec32334a16798aa11521"
-  },
   "description" : "This script is primarily used to download IPA packages and downgrade apps; to run it, you need auxiliary support such as a Surge module or a Loon plugin — either one is sufficient.",
-  "runInApp" : false,
-  "entry" : "index.tsx",
+  "contributors" : [
+
+  ],
+  "icon" : "iphone",
+  "version" : "3.0.6",
   "intentInputTypes" : [
     "FileURLs",
     "URLs"
   ],
-  "localizedDescriptions" : {
-    "es" : "Este script se utiliza principalmente para descargar paquetes IPA y realizar el downgrade de aplicaciones; para ejecutarlo se requiere soporte adicional, como un módulo de Surge o un complemento de Loon, basta con elegir uno de los dos.",
-    "en" : "This script is primarily used to download IPA packages and downgrade apps; to run it, you need auxiliary support such as a Surge module or a Loon plugin — either one is sufficient.",
-    "ru" : "Этот скрипт предназначен для скачивания IPA-пакетов и понижения версии приложений; для его запуска требуется дополнительная поддержка в виде модуля Surge или плагина Loon — достаточно выбрать один из них.",
-    "pt" : "Este script é principalmente usado para baixar pacotes IPA e realizar downgrade de aplicativos; para executá-lo, é necessário suporte adicional, como um módulo do Surge ou um plugin do Loon — basta escolher um dos dois.",
-    "de" : "Dieses Skript dient hauptsächlich dem Herunterladen von IPA-Paketen und dem Downgraden von Apps. Für die Ausführung ist eine zusätzliche Unterstützung erforderlich, wie ein Modul von Surge oder ein Plugin von Loon — es genügt, eines davon auszuwählen.",
-    "it" : "Questo script è principalmente utilizzato per scaricare pacchetti IPA e eseguire il downgrade delle app; per eseguirlo è necessario un supporto aggiuntivo come un modulo di Surge o un plugin di Loon, di cui basta sceglierne uno.",
-    "zh" : "这个脚本主要用于下载IPA包和应用降级，运行这个脚本还需要依赖如Surge的模块或Loon的插件作为辅助支持，两者任选其一即可。",
-    "zh-Hant" : "此腳本主要用於下載 IPA 安裝套件及降級 App。執行時需要 Surge 模組或 Loon 外掛，擇一即可。",
-    "ja" : "このスクリプトは主にIPAパッケージのダウンロードとアプリのバージョンダウンに使用されます。実行にはSurgeのモジュールまたはLoonのプラグインのいずれかを補助ツールとして必要とします。",
-    "fr" : "Ce script est principalement utilisé pour télécharger des fichiers IPA et effectuer une régression d'application ; pour l'exécuter, vous avez besoin d'un support complémentaire, comme un module de Surge ou un plugin de Loon — il suffit d'en choisir un seul."
+  "remoteResource" : {
+    "autoUpdateInterval" : null,
+    "url" : "https:\/\/github.com\/ScriptingApp\/Community-Scripts\/raw\/refs\/heads\/main\/IPA-Tool-3.0.scripting",
+    "hash" : "9cb7d9787e62ec32334a16798aa11521"
   },
-  "iconImage" : "",
-  "contributors" : [
-
-  ],
-  "remoteDefinitionId" : null,
-  "color" : "rgba(230, 190, 1,1)",
   "localizedNames" : {
-    "ja" : "IPAツール",
-    "de" : "IPA-Tool",
-    "zh" : "IPA工具箱",
-    "zh-Hant" : "IPA 工具箱",
-    "fr" : "Outil IPA",
     "it" : "Strumento IPA",
-    "pt" : "Ferramenta IPA",
-    "es" : "Herramienta IPA",
+    "zh-Hant" : "IPA 工具箱",
+    "zh" : "IPA工具箱",
+    "fr" : "Outil IPA",
     "en" : "IPATool",
-    "ru" : "Инструмент IPA"
+    "de" : "IPA-Tool",
+    "es" : "Herramienta IPA",
+    "pt" : "Ferramenta IPA",
+    "ru" : "Инструмент IPA",
+    "ja" : "IPAツール"
   },
-  "permissions" : null,
-  "version" : "2.0.3",
-  "name" : "IPA-Tool",
-  "icon" : "iphone",
+  "runInApp" : false,
+  "entry" : "index.tsx",
   "author" : {
     "homepage" : null,
     "email" : null,
     "name" : "小白脸"
+  },
+  "remoteDefinitionId" : null,
+  "color" : "rgba(230, 190, 1,1)",
+  "permissions" : null,
+  "name" : "IPA-Tool",
+  "iconImage" : "",
+  "localizedDescriptions" : {
+    "pt" : "Este script é principalmente usado para baixar pacotes IPA e realizar downgrade de aplicativos; para executá-lo, é necessário suporte adicional, como um módulo do Surge ou um plugin do Loon — basta escolher um dos dois.",
+    "it" : "Questo script è principalmente utilizzato per scaricare pacchetti IPA e eseguire il downgrade delle app; per eseguirlo è necessario un supporto aggiuntivo come un modulo di Surge o un plugin di Loon, di cui basta sceglierne uno.",
+    "en" : "This script is primarily used to download IPA packages and downgrade apps; to run it, you need auxiliary support such as a Surge module or a Loon plugin — either one is sufficient.",
+    "fr" : "Ce script est principalement utilisé pour télécharger des fichiers IPA et effectuer une régression d'application ; pour l'exécuter, vous avez besoin d'un support complémentaire, comme un module de Surge ou un plugin de Loon — il suffit d'en choisir un seul.",
+    "ru" : "Этот скрипт предназначен для скачивания IPA-пакетов и понижения версии приложений; для его запуска требуется дополнительная поддержка в виде модуля Surge или плагина Loon — достаточно выбрать один из них.",
+    "zh" : "这个脚本主要用于下载IPA包和应用降级，运行这个脚本还需要依赖如Surge的模块或Loon的插件作为辅助支持，两者任选其一即可。",
+    "ja" : "このスクリプトは主にIPAパッケージのダウンロードとアプリのバージョンダウンに使用されます。実行にはSurgeのモジュールまたはLoonのプラグインのいずれかを補助ツールとして必要とします。",
+    "es" : "Este script se utiliza principalmente para descargar paquetes IPA y realizar el downgrade de aplicaciones; para ejecutarlo se requiere soporte adicional, como un módulo de Surge o un complemento de Loon, basta con elegir uno de los dos.",
+    "zh-Hant" : "此腳本主要用於下載 IPA 安裝套件及降級 App。執行時需要 Surge 模組或 Loon 外掛，擇一即可。",
+    "de" : "Dieses Skript dient hauptsächlich dem Herunterladen von IPA-Paketen und dem Downgraden von Apps. Für die Ausführung ist eine zusätzliche Unterstützung erforderlich, wie ein Modul von Surge oder ein Plugin von Loon — es genügt, eines davon auszuwählen."
   }
 }

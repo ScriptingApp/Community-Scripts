@@ -1,17 +1,16 @@
 import { Button, Group, HStack, ProgressView, Spacer, Text, VStack, useEffect, useMemo, useRef, useState, type VirtualNode } from "scripting"
 import { canDirectlyInstallTestFlightBuild, enqueueTestFlightUpdates, type TestFlightApp } from "../../../services/api/testFlight"
 import { matchesTestFlightListSearch, type TestFlightListRow } from "./catalog"
-import TestFlightAppCard, { InstalledTestFlightAppCard } from "../shared/TestFlightAppCard"
+import TestFlightAppCard from "../shared/TestFlightAppCard"
 import { downloadTestFlightPackageFromSwipe, matchingTestFlightDownloadAccount,
   testFlightDownloadSwipeModifiers } from "../shared/TestFlightDownloadSwipe"
 import { downloadPackageSwipeButton } from "../../../components/DownloadPackageSwipe"
+import { ensureDevicePairing } from "../../../components/DevicePairing/pairingPrompt"
 import { downloadAccountPopover } from "../shared/TestFlightDownloadAccountPicker"
 import type { TestFlightListMotion } from "./testFlightListMotion"
 import { getTestFlightDownloadEnvironment } from "../../../hooks/useTestFlightPreferences"
-import { tr } from "../../../localization"
 import { showAlert } from "../../../localization/feedback"
-import { useLoopbackReady } from "../../../hooks/useLoopbackReady"
-import { useStreamInstallEnabled } from "../../../hooks/useStreamInstallEnabled"
+import { useRsdStreamAvailable } from "../../../hooks/useRsdStreamAvailable"
 import type { TestFlightEnvironment } from "../../../types/TestFlightEnvironment"
 
 const rowStaggerMs = 50
@@ -22,9 +21,9 @@ type CardActions = {
   openTitle: string; installedAccountValueFormat: string
 }
 
-function TestFlightCatalogCard({ row, onOpenHistory, openTitle, installedAccountValueFormat, streamInstallEnabled }: CardActions & {
+function TestFlightCatalogCard({ row, onOpenHistory, openTitle, installedAccountValueFormat, streamAvailable }: CardActions & {
   row: TestFlightListRow
-  streamInstallEnabled: boolean
+  streamAvailable: boolean
 }) {
   const { local, update } = row
   const downloadAccounts = update ? update.downloadOptions.map(option => option.account) : row.app && row.downloadAccounts
@@ -32,34 +31,35 @@ function TestFlightCatalogCard({ row, onOpenHistory, openTitle, installedAccount
     : row.app && row.iphoneDownloadAccounts
   const account = update ? matchingTestFlightDownloadAccount(downloadAccounts ?? [], update.installedAccount ?? undefined)
     ?? update.downloadOptions[0].account : row.app && row.account
-  const app = update?.app ?? row.app
+  const app = row.app === undefined ? row.update.app : update?.app ?? row.app
   const [swipeSelection, setSwipeSelection] = useState<{ accounts: string[]; environment: TestFlightEnvironment }>()
-  const build = app?.latest
-  const loopbackReady = useLoopbackReady(streamInstallEnabled && !!app && !local && canDirectlyInstallTestFlightBuild(app, build))
-  const preferStream = !!(streamInstallEnabled && update) || loopbackReady
+  const build = app.latest
+  const preferStream = streamAvailable && (!local || !!update) && canDirectlyInstallTestFlightBuild(app, build)
   const selectSwipeAccount = () => {
-    if (!app || !build) return
+    if (!build) return
     const environment = getTestFlightDownloadEnvironment()
     const candidates = environment === "iphone" ? iphoneDownloadAccounts ?? downloadAccounts : downloadAccounts
     const preferred = matchingTestFlightDownloadAccount(candidates ?? [], update?.installedAccount ?? undefined)
     if (preferred) return downloadTestFlightPackageFromSwipe(preferred, app, build, environment)
-    if (candidates && candidates.length > 1) setSwipeSelection({ accounts: candidates, environment })
-    else if (account && (!candidates || candidates.length))
-      return downloadTestFlightPackageFromSwipe(candidates?.[0] ?? account, app, build, environment)
+    if (!candidates || candidates.length <= 1) {
+      const owner = candidates ? candidates[0] : account
+      return owner ? downloadTestFlightPackageFromSwipe(owner, app, build, environment) : undefined
+    }
+    if (ensureDevicePairing()) setSwipeSelection({ accounts: candidates, environment })
   }
-  const swipe = app && build && account && preferStream ? downloadPackageSwipeButton(selectSwipeAccount) : undefined
+  const swipe = build && account && preferStream ? downloadPackageSwipeButton(selectSwipeAccount) : undefined
   return (
     <VStack key={row.id} transition={Transition.opacity()}
-      modifiers={app && account ? testFlightDownloadSwipeModifiers(account, app.id, build, !!downloadAccounts, swipe,
+      modifiers={account ? testFlightDownloadSwipeModifiers(account, app.id, build, !!downloadAccounts, swipe,
         build && swipeSelection ? downloadAccountPopover(swipeSelection.accounts, true, presented => {
           if (!presented) setSwipeSelection(undefined)
         }, owner => downloadTestFlightPackageFromSwipe(owner, app, build, swipeSelection.environment)) : undefined) : undefined}>
-      {app && account ? (
+      {account ? (
         <TestFlightAppCard account={account} app={app} update={!!update} installedAccount={update?.installedAccount} preferStream={preferStream}
           installedAccountValueFormat={installedAccountValueFormat} downloadAccounts={downloadAccounts} iphoneDownloadAccounts={iphoneDownloadAccounts}
           openInstalled={local && !update ? { bundleId: local.bundleId, title: openTitle } : undefined}
           onOpenHistory={() => row.app ? onOpenHistory(row.account, row.app) : onOpenHistory(account, app)} />
-      ) : local ? <InstalledTestFlightAppCard app={local} openTitle={openTitle} /> : null}
+      ) : null}
     </VStack>
   )
 }
@@ -162,17 +162,17 @@ export default function TestFlightCatalogList({ rows, term, loadingLabel, motion
   const progress = loadingLabel ? <ProgressView title={loadingLabel} progressViewStyle="circular" transition={Transition.opacity()}
     frame={{ maxWidth: "infinity", minHeight: 104 }} /> : null
   const [batchPending, setBatchPending] = useState(false)
-  const streamInstallEnabled = useStreamInstallEnabled()
+  const streamAvailable = useRsdStreamAvailable()
   const cards = useMemo(() => new WeakMap<TestFlightListRow, VirtualNode>(),
-    [onOpenHistory, openTitle, installedAccountValueFormat, streamInstallEnabled])
+    [onOpenHistory, openTitle, installedAccountValueFormat, streamAvailable])
   const list = useMemo(() => {
     const updates = rendered.flatMap(row => row.update ? [row.update] : [])
     const hasHeader = !term && updates.length > 0
     const updateAll = async () => {
-      if (batchPending) return
+      if (batchPending || !ensureDevicePairing()) return
       setBatchPending(true)
       try {
-        const environment = streamInstallEnabled ? undefined : getTestFlightDownloadEnvironment()
+        const environment = streamAvailable ? undefined : getTestFlightDownloadEnvironment()
         const skipped = await enqueueTestFlightUpdates(updates, selectedAccount, environment)
         if (skipped) await showAlert({ title: allTitle, message: skippedFormat.replace("{0}", String(skipped)) })
       } finally {
@@ -192,14 +192,14 @@ export default function TestFlightCatalogList({ rows, term, loadingLabel, motion
       let card = cards.get(row)
       if (!card) {
         card = <TestFlightCatalogCard key={row.id} row={row} onOpenHistory={onOpenHistory}
-          openTitle={openTitle} installedAccountValueFormat={installedAccountValueFormat} streamInstallEnabled={streamInstallEnabled} />
+          openTitle={openTitle} installedAccountValueFormat={installedAccountValueFormat} streamAvailable={streamAvailable} />
         cards.set(row, card)
       }
       if (hasHeader && index === updates.length) elements.push(<Spacer key="tf-update-gap" frame={{ height: 4 }} accessibilityHidden />)
       elements.push(card)
     }
     return <Group>{elements}</Group>
-  }, [rendered, cards, term, selectedAccount, updateLabel, allTitle, skippedFormat, batchPending, streamInstallEnabled])
+  }, [rendered, cards, term, selectedAccount, updateLabel, allTitle, skippedFormat, batchPending, streamAvailable])
   if (!progress) return list
   return rows.some(row => row.local && matchesTestFlightListSearch(row, term)) ? <>{list}{progress}</> : progress
 }

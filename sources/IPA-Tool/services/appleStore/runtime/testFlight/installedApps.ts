@@ -34,8 +34,10 @@ const readInstalledApp = ({ storeMetadata, bundleId, displayName, name, version,
   }
 }
 
-export const readInstalledTestFlightApps = async (startupSignal?: AbortSignal) =>
-  (await readInstalledApps(startupSignal))?.flatMap(record => {
+export const readInstalledTestFlightApps = async (startupSignal?: AbortSignal) => {
+  if (Device.isiOSAppOnMac || startupSignal?.aborted) return
+  return (await readInstalledApps(startupSignal))?.flatMap(record => {
     const app = readInstalledApp(record)
     return app ? [app] : []
   })
+}

@@ -4,18 +4,11 @@ import { switchTab, Tab } from "./useTabs"
 import { notifyAppsFilesChanged } from "../utils/appsFilesStore"
 import { importFiles } from "../utils/importFiles"
 import { onDownloadShowToast } from "../pages/Download/store/toast"
-import type { Store } from "../constants/Platform"
+import type { StoreDownloadRequest } from "../services/api/storeDownload"
 import { tr } from "../localization"
 import { displayError } from "../localization/feedback"
 
 export type LaunchRequest = { kind: "fileURLs" | "urls"; payload: string }
-
-interface DownloadRequest {
-  id: string
-  name: string
-  internalVersion: string
-  store: Store
-}
 
 const handleFileURLs = async (ipaPaths: string[]) => {
   const imported = await importFiles(ipaPaths)
@@ -27,7 +20,7 @@ const handleFileURLs = async (ipaPaths: string[]) => {
 
 const handleURLs = (
   startAppDownload: ReturnType<typeof useStartAppDownload>["startAppDownload"],
-  request: DownloadRequest
+  request: StoreDownloadRequest
 ) => {
   const download = startAppDownload(request, {
     onBeforeDownload: () => setTimeout(() => {

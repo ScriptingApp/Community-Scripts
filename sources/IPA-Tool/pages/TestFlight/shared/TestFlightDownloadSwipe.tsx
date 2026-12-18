@@ -8,6 +8,7 @@ import { displayError, showAlert } from "../../../localization/feedback"
 import { getTestFlightDownloadEnvironment } from "../../../hooks/useTestFlightPreferences"
 import { switchTab, Tab } from "../../../hooks/useTabs"
 import { downloadFocus } from "../../Download/store/focus"
+import { ensureDevicePairing } from "../../../components/DevicePairing/pairingPrompt"
 
 const swipeActionInsets = { top: 6, bottom: 22 }
 
@@ -27,6 +28,7 @@ export const downloadTestFlightPackage = async (owner: string, app: TestFlightAp
 
 export const downloadTestFlightPackageFromSwipe = async (owner: string, app: TestFlightApp, build: TestFlightBuild,
   environment?: ReturnType<typeof getTestFlightDownloadEnvironment>) => {
+  if (!ensureDevicePairing()) return
   try {
     await downloadTestFlightPackage(owner, app, build, environment)
   } catch (error) {

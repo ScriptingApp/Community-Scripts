@@ -1,6 +1,6 @@
-import { NavigationStack, Rectangle, VStack, ZStack, modifiers, useState, type CommonViewProps } from "scripting";
-import { PageBackground } from "../../components/EditableGlassListPipeline";
-import AppVersionList, { type AppVersionListProps } from "../../components/AppVersionList";
+import { NavigationStack, VStack, ZStack, useState, type CommonViewProps } from "scripting";
+import { PageBackground } from "../../components/PageBackground";
+import { renderAppVersionSheet, type AppVersionListProps } from "../../components/AppVersionList";
 import { onSearchShowToast } from "./store/toast";
 import { useLoginToast } from "../../hooks";
 import SearchResultsList from "./components/SearchResultsList";
@@ -9,25 +9,7 @@ import { useSearchApps } from "./hooks/useSearchApps";
 import { useSearchHistory } from "./hooks/useSearchHistory";
 import { tr, type AppLanguage } from "../../localization"
 
-const maskOverflow = { top: 200, bottom: 110 };
-const searchResultsMask = () => modifiers()
-  .padding(maskOverflow)
-  .mask(
-    <VStack spacing={0}>
-      <Rectangle frame={{ height: maskOverflow.top }} fill={{
-        startPoint: "top", endPoint: "bottom",
-        stops: [
-          { color: "clear", location: 0 },
-          { color: "rgba(255,255,255,0.42)", location: 0.72 },
-          { color: "white", location: 1 },
-        ],
-      }} />
-      <Rectangle fill="white" />
-    </VStack>,
-  )
-  .padding({ top: -maskOverflow.top, bottom: -maskOverflow.bottom });
-
-export default function SearchNextView({ usesTabSearch, usesDesktopSearch }: {
+export default function SearchNextView({ language, usesTabSearch, usesDesktopSearch }: {
   language?: AppLanguage;
   usesTabSearch: boolean;
   usesDesktopSearch?: boolean;
@@ -79,11 +61,10 @@ export default function SearchNextView({ usesTabSearch, usesDesktopSearch }: {
   const results = (
     <SearchResultsList
       items={search.resultItems}
+      language={language}
       presented={search.hasSearchContent}
       onOpenHistory={setVersionHistory}
-      listProps={{
-        scrollDisabled: !search.hasSearchContent,
-        contentMargins: { edges: "top", insets: 0, placement: "scrollContent" },
+      scrollProps={{
         toolbarVisibility: usesTabSearch ? { visibility: "hidden", bars: ["navigationBar"] } : undefined,
         scrollEdgeEffectStyle: usesTabSearch ? { edges: "top", style: "soft" } : undefined,
         toast: toastConfig,
@@ -97,14 +78,13 @@ export default function SearchNextView({ usesTabSearch, usesDesktopSearch }: {
       sheet={versionHistory ? {
         isPresented: true,
         onChanged: presented => { if (!presented) closeVersionHistory(); },
-        content: <AppVersionList {...versionHistory} onClose={closeVersionHistory}
-          presentationDragIndicator="visible" presentationDetents={[700]} />,
+        content: renderAppVersionSheet({ ...versionHistory, onClose: closeVersionHistory }),
       } : undefined}>
       {showContent && !usesTabSearch ? header : null}
       {showContent ? (
         <ZStack alignment="topLeading" frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
           safeAreaBar={usesTabSearch ? { edge: "top", spacing: 0, content: header } : undefined}>
-          {usesTabSearch ? <VStack spacing={0} modifiers={searchResultsMask()}>{results}</VStack> : results}
+          {results}
           <SearchHomeCard history={history} historyHidden={search.hasSearchContent} onSelectHistory={submitHistory} />
         </ZStack>
       ) : null}

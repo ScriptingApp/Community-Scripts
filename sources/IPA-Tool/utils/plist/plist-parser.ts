@@ -1,4 +1,8 @@
-import { tr } from "../../localization"
+export class PlistParseError extends Error {
+  constructor(readonly key: string, readonly parameters: (string | number)[] = []) {
+    super(key)
+  }
+}
 /**
  * 轻量级 Plist 解析器
  * 支持 XML 和 二进制 格式
@@ -47,12 +51,14 @@ type PlistArray = PlistValue[];
  * @param xml - Plist XML 字符串
  * @returns 解析后的对象
  */
-export const parseXML = <T extends PlistValue = PlistValue>(xml: string): T => {
+export const parseXML = <T extends PlistValue = PlistValue>(
+  xml: string, decodeData: (data: string) => string | Uint8Array = data => data,
+): T => {
   let pos = 0;
 
   const skipTo = (str: string): void => {
     const index = xml.indexOf(str, pos);
-    if (index === -1) throw new Error(tr("找不到: ") + str);
+    if (index === -1) throw new PlistParseError("PLIST_TOKEN_NOT_FOUND", [str]);
     pos = index;
   };
 
@@ -76,7 +82,7 @@ export const parseXML = <T extends PlistValue = PlistValue>(xml: string): T => {
   const readUntil = (str: string): string => {
     const start = pos;
     const index = xml.indexOf(str, pos);
-    if (index === -1) throw new Error(tr("找不到: ") + str);
+    if (index === -1) throw new PlistParseError("PLIST_TOKEN_NOT_FOUND", [str]);
     pos = index;
     return xml.substring(start, index);
   };
@@ -92,7 +98,7 @@ export const parseXML = <T extends PlistValue = PlistValue>(xml: string): T => {
 
   const parseElement = (): PlistValue => {
     skipWhitespace();
-    if (xml[pos] !== "<") throw new Error(tr("期望 \"<\""));
+    if (xml[pos] !== "<") throw new PlistParseError("PLIST_EXPECTED_TAG");
 
     pos++; // 跳过 '<'
     const tagName = readTagName();
@@ -165,7 +171,7 @@ export const parseXML = <T extends PlistValue = PlistValue>(xml: string): T => {
         break;
 
       case "data":
-        value = readUntil("</data>").trim();
+        value = decodeData(readUntil("</data>").trim());
         pos += 7;
         break;
 
@@ -184,7 +190,7 @@ export const parseXML = <T extends PlistValue = PlistValue>(xml: string): T => {
         return value;
 
       default:
-        throw new Error(tr("未知标签: ") + tagName);
+        throw new PlistParseError("PLIST_UNKNOWN_TAG", [tagName]);
     }
 
     return value;
@@ -211,7 +217,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
 
   // 验证最小长度（头部8字节 + 尾部32字节）
   if (length < 40) {
-    throw new Error(tr("二进制 plist 文件太小，格式无效"));
+    throw new PlistParseError("PLIST_BINARY_TOO_SMALL");
   }
 
   // 读取尾部 trailer（最后 32 字节）
@@ -230,13 +236,13 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
 
   // 验证参数合理性
   if (offsetSize < 1 || offsetSize > 8) {
-    throw new Error(tr("无效的偏移大小: {0}", offsetSize));
+    throw new PlistParseError("PLIST_INVALID_OFFSET_SIZE", [offsetSize]);
   }
   if (objectRefSize < 1 || objectRefSize > 8) {
-    throw new Error(tr("无效的对象引用大小: {0}", objectRefSize));
+    throw new PlistParseError("PLIST_INVALID_REFERENCE_SIZE", [objectRefSize]);
   }
   if (numObjects > 1000000) {
-    throw new Error(tr("对象数量过多: {0}", numObjects));
+    throw new PlistParseError("PLIST_TOO_MANY_OBJECTS", [numObjects]);
   }
 
   // 读取偏移表
@@ -258,7 +264,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
    */
   const parseObject = (objectIndex: number): PlistValue => {
     if (objectIndex >= numObjects) {
-      throw new Error(tr("对象索引越界: {0}", objectIndex));
+      throw new PlistParseError("PLIST_OBJECT_OUT_OF_RANGE", [objectIndex]);
     }
 
     // 检查缓存
@@ -268,7 +274,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
 
     const offset = offsetTable[objectIndex];
     if (offset >= length) {
-      throw new Error(tr("偏移值越界: {0}", offset));
+      throw new PlistParseError("PLIST_OFFSET_OUT_OF_RANGE", [offset]);
     }
 
     const marker = data[offset];
@@ -282,7 +288,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
         if (info === 0x00) value = null;
         else if (info === 0x08) value = false;
         else if (info === 0x09) value = true;
-        else throw new Error(tr("未知的简单类型: 0x{0}", info.toString(16)));
+        else throw new PlistParseError("PLIST_UNKNOWN_SIMPLE_TYPE", [info.toString(16)]);
         break;
 
       case 0x1: // 整数
@@ -297,7 +303,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
           // 64-bit double
           value = readFloat64BE(data, offset + 1);
         } else {
-          throw new Error(tr("不支持的浮点类型: {0}", info));
+          throw new PlistParseError("PLIST_UNSUPPORTED_FLOAT", [info]);
         }
         break;
 
@@ -308,7 +314,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
           const cfAbsoluteTimeBase = 978307200000; // 毫秒
           value = new Date(cfAbsoluteTimeBase + timestamp * 1000);
         } else {
-          throw new Error(tr("不支持的日期格式: {0}", info));
+          throw new PlistParseError("PLIST_UNSUPPORTED_DATE", [info]);
         }
         break;
 
@@ -393,7 +399,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
 
           const key = parseObject(keyRef);
           if (typeof key !== "string") {
-            throw new Error(tr("字典键必须是字符串，得到: {0}", typeof key));
+            throw new PlistParseError("PLIST_DICTIONARY_KEY_TYPE", [typeof key]);
           }
 
           dict[key] = parseObject(valRef);
@@ -402,11 +408,7 @@ export const parseBinary = <T extends PlistValue = PlistValue>(
         break;
 
       default:
-        throw new Error(
-          tr("不支持的对象类型: 0x{0} (marker: 0x{1})", type.toString(
-            16
-          ), marker.toString(16))
-        );
+        throw new PlistParseError("PLIST_UNSUPPORTED_OBJECT", [type.toString(16), marker.toString(16)]);
     }
 
     objectCache.set(objectIndex, value);
@@ -455,7 +457,7 @@ const readUintBE = (
   length: number
 ): number => {
   if (length < 1 || length > 8) {
-    throw new Error(tr("不支持的整数长度: {0}", length));
+    throw new PlistParseError("PLIST_UNSUPPORTED_INTEGER", [length]);
   }
 
   let value = 0;
@@ -482,7 +484,7 @@ const readInteger = (
   } else if (length === 8) {
     return readUint64BE(data, offset);
   } else {
-    throw new Error(tr("不支持的整数长度: {0}", length));
+    throw new PlistParseError("PLIST_UNSUPPORTED_INTEGER", [length]);
   }
 };
 
@@ -530,9 +532,7 @@ const readLength = (
   const lengthInfo = lengthMarker & 0x0f;
 
   if (lengthType !== 0x1) {
-    throw new Error(
-      tr("期望长度标记为整数类型，得到: 0x{0}", lengthType.toString(16))
-    );
+    throw new PlistParseError("PLIST_LENGTH_TYPE", [lengthType.toString(16)]);
   }
 
   const lengthSize = 1 << lengthInfo;

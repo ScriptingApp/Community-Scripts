@@ -2,7 +2,7 @@ import { AbortController, AppEvents, useCallback, useEffect, useRef, useState } 
 import { createGlobalState } from "../../../modules/createGlobalStateUtils"
 import { canDirectlyInstallTestFlightBuild, listTestFlightAccounts, onTestFlightSessionsChanged, testFlightAccountRevision } from "../../../services/api/testFlight"
 import {
-  checkInstalledTestFlightUpdates, isNewerTestFlightBuild, onTestFlightInstallationComplete, onTestFlightUpdateIdentitiesChanged,
+  checkInstalledTestFlightUpdates, isNewerTestFlightBuild, onTestFlightDeviceChanged, onTestFlightInstallationComplete, onTestFlightUpdateIdentitiesChanged,
   type InstalledTestFlightApp, type TestFlightUpdate, type TestFlightUpdateTarget,
 } from "../../../services/api/testFlightUpdates"
 import type { TestFlightListMotion } from "../catalog/testFlightListMotion"
@@ -72,7 +72,7 @@ const publish = (next: TestFlightUpdate[]) => {
   if (updates !== previous) publishData({ updates })
 }
 
-export function useTestFlightUpdateChecks() {
+export const useTestFlightUpdateChecks = () => {
   const [scope, setScope] = useState(readScope)
   const currentScope = useRef(scope)
   const requestServerCheck = useRef<(() => void) | undefined>(undefined)
@@ -119,7 +119,13 @@ export function useTestFlightUpdateChecks() {
     let reading = false
     let needsLocalCheck = false
     let needsServerCheck = false
+    let deviceRevision = 0
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
+    const clearInstalledState = () => {
+      if (expiryTimer !== undefined) clearTimeout(expiryTimer)
+      expiryTimer = undefined
+      publishData({ installed: undefined, updates: [] })
+    }
     const isCurrent = () => !signal.aborted && currentScope.current === scope
     const syncExpiry = (updates: TestFlightUpdate[]) => {
       if (!isCurrent()) return
@@ -140,21 +146,15 @@ export function useTestFlightUpdateChecks() {
         return
       }
       reading = true
+      const revision = deviceRevision
+      const isCurrentDevice = () => isCurrent() && deviceRevision === revision
       let scannedInstalled = false
       const load = async () => {
         const updates = await checkInstalledTestFlightUpdates(accounts, signal, checkServer ? undefined : targets, scanned => {
-          if (!isCurrent()) return
+          if (!isCurrentDevice()) return
           scannedInstalled = scanned !== undefined
-          if (needsLocalCheck) return
+          if (needsLocalCheck || scanned === undefined) return
           const previous = getData()
-          if (!scanned) {
-            if (previous.installed !== undefined || previous.updates.length) {
-              if (expiryTimer !== undefined) clearTimeout(expiryTimer)
-              expiryTimer = undefined
-              publishData({ installed: undefined, updates: [] })
-            }
-            return
-          }
           const installed = previous.installed ? reuseByBundle(previous.installed, scanned, app => app.bundleId) : scanned
           if (installed === previous.installed) return
           const byBundle = new Map(installed.map(app => [app.bundleId.toLowerCase(), app]))
@@ -165,7 +165,7 @@ export function useTestFlightUpdateChecks() {
           })
           publishData(updates.length === previous.updates.length ? { installed } : { installed, updates })
         })
-        if (!updates || !isCurrent()) return
+        if (!updates || !isCurrentDevice()) return
         if (checkServer) targets = updateTargets(updates)
         if (!needsLocalCheck) syncExpiry(updates)
       }
@@ -197,12 +197,19 @@ export function useTestFlightUpdateChecks() {
       if (reading) needsLocalCheck = true
       checkServer()
     })
+    const unsubscribeDevice = onTestFlightDeviceChanged(() => {
+      deviceRevision++
+      targets = []
+      clearInstalledState()
+      checkServer()
+    })
     AppEvents.scenePhase.addListener(onScenePhase)
     return () => {
       requestServerCheck.current = undefined
       controller.abort()
       if (expiryTimer !== undefined) clearTimeout(expiryTimer)
       unsubscribe()
+      unsubscribeDevice()
       unsubscribeIdentities()
       AppEvents.scenePhase.removeListener(onScenePhase)
     }

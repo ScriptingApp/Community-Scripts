@@ -10,7 +10,7 @@ export interface Entry {
   query: string
 }
 
-const capacity = 8
+const capacity = 20
 let cache: Map<string, number> | undefined
 
 const isCacheEntry = (entry: unknown): entry is CacheEntry => {

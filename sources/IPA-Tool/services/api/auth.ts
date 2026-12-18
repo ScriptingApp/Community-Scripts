@@ -1,5 +1,6 @@
 import { AuthService, notifyTestFlightAccountsChanged, TestFlightService, type LoginParams } from "../appleStore"
 import { currentStoreAccount, readStoreAccounts, storefrontCode } from "../appleStore/runtime/storeAccounts"
+import { removePurchasedAppsSnapshots } from "../../modules/PurchasedAppsCache"
 
 export { LoginVerificationRequiredError } from "../appleStore/runtime/errors"
 
@@ -26,5 +27,6 @@ export const apiLogin = async (params: LoginParams) => {
 export const apiSwitchAuthSession = (account: string | null) => AuthService.switchSession(account)
 export const apiDeleteAuthSession = async (account: string) => {
   await AuthService.removeSession(account, () => TestFlightService.deleteAccount(account))
+  removePurchasedAppsSnapshots(account)
   notifyTestFlightAccountsChanged()
 }

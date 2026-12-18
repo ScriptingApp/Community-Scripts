@@ -18,6 +18,7 @@ import { displayError, showAlert } from "../../../localization/feedback"
 import { activeTestFlightDownloadOwner, downloadTestFlightPackage, matchingTestFlightDownloadAccount } from "./TestFlightDownloadSwipe"
 import { getTestFlightDownloadEnvironment, useTestFlightDownloadEnvironment } from "../../../hooks/useTestFlightPreferences"
 import { downloadAccountPopover } from "./TestFlightDownloadAccountPicker"
+import { ensureDevicePairing } from "../../../components/DevicePairing/pairingPrompt"
 
 function TestFlightDownloadAccountPicker({ accounts, icon, label, onSelect }: {
   accounts: string[]
@@ -27,7 +28,7 @@ function TestFlightDownloadAccountPicker({ accounts, icon, label, onSelect }: {
 }) {
   const [presented, setPresented] = useState(false)
   return (
-    <Button action={() => setPresented(true)} buttonStyle="borderless" accessibilityLabel={label}
+    <Button action={() => { if (ensureDevicePairing()) setPresented(true) }} buttonStyle="borderless" accessibilityLabel={label}
       accessibilityHint={tr("选择下载账号")} popover={downloadAccountPopover(accounts, presented, setPresented, onSelect)}>
       {icon}
     </Button>
@@ -90,7 +91,7 @@ function TestFlightInstallTarget({ downloadAccounts, iphoneDownloadAccounts, ...
     ? "default" : selectedEnvironment
   const taskKey = environment === "default" ? defaultKey : selectedKey
   return <TestFlightInstallControl {...props} taskKey={taskKey} environment={environment} stream={stream}
-    taskOwner={taskOwner} streamStatus={stream && taskOwner ? task?.status : undefined}
+    taskOwner={taskOwner} taskStatus={taskOwner ? task?.status : undefined}
     downloadAccounts={environment === "iphone" ? iphoneDownloadAccounts ?? downloadAccounts : downloadAccounts} />
 }
 
@@ -105,9 +106,9 @@ function TestFlightInstallControl({
   environment,
   stream,
   taskOwner,
-  streamStatus,
+  taskStatus,
   downloadAccounts,
-}: InstallTargetProps & { taskOwner?: string; streamStatus?: DownloadStatus; downloadAccounts?: string[] }) {
+}: InstallTargetProps & { taskOwner?: string; taskStatus?: DownloadStatus; downloadAccounts?: string[] }) {
   const [preparing, setPreparing] = useState(() => new Set<string>())
   const preparation = useRef(new Map<string, AbortController>())
   const streamKey = downloadTaskKey(testFlightDownloadIdentity(app.id, "default", build))
@@ -118,9 +119,10 @@ function TestFlightInstallControl({
   const preferredAccount = downloadAccounts && matchingTestFlightDownloadAccount(downloadAccounts, installedAccount ?? undefined)
   const directAccount = taskOwner ?? (downloadAccounts ? preferredAccount ?? downloadAccounts[0] : account)
   const supported = !!build && (!!taskOwner || !build.deviceIncompatible || canRequestTestFlightBuild(build, environment))
-  const streamBusy = streamStatus === "fetching" || streamStatus === "queued" || streamStatus === "installing"
+  const streamStatus = stream ? taskStatus : undefined
+  const streamBusy = streamStatus === "queued" || streamStatus === "installing"
   const streamAction = streamStatus === "downloading" ? tr("暂停") : streamStatus === "paused" ? tr("继续")
-    : streamStatus === "fetching" ? tr("正在准备下载") : streamStatus === "queued" ? tr("排队中")
+    : streamStatus === "fetching" ? tr("取消") : streamStatus === "queued" ? tr("排队中")
     : streamStatus === "installing" ? tr("正在安装")
     : streamStatus === "interrupted" || streamStatus === "failed" || streamStatus === "cancelled" ? tr("重试")
     : undefined
@@ -133,6 +135,7 @@ function TestFlightInstallControl({
       return
     }
     if (!owner || !build || !supported || streamPreparing) return
+    if (taskStatus !== "fetching" && taskStatus !== "downloading" && !ensureDevicePairing()) return
     const controller = new AbortController()
     preparation.current.set(taskKey, controller)
     const callbacks = {

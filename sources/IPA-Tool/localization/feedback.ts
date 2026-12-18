@@ -60,6 +60,12 @@ const knownMessage = (value: string): string | undefined => {
 
 export function displayInstallError(error: unknown): string {
   const value = error && typeof error === "object" && "message" in error ? error.message : error
+  switch (value) {
+    case "AFC_INVALID_TF_ARCHIVE": return tr("TestFlight 安装包损坏，请重新获取安装包。")
+    case "AFC_UNSUPPORTED_TF_ARCHIVE": return tr("不支持此 TestFlight 安装包的压缩格式。")
+    case "AFC_TF_ARCHIVE_ZIP64_REQUIRED": return tr("此 TestFlight 安装包需要 ZIP64，无法使用系统安装。")
+    case "AFC_LZFSE_UNAVAILABLE": return tr("当前设备无法解压此 TestFlight 安装包。")
+  }
   const deviceFailure = typeof value === "string" ? value.match(/^\w+：(.+)$/s) : undefined
   return deviceFailure ? displayError(deviceFailure[1], "系统拒绝安装")
     : displayError(error, "安装失败，请重试")

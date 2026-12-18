@@ -43,23 +43,24 @@ const preparing = createGlobalState(
   new Map<string, StorePreparation>(),
 )
 
-export const useStoreStreamPreparation = ({ id, account, internalVersion, store: { platform } }: StoreDownloadRequest) =>
+export const useStoreDownloadPreparation = ({ id, account, internalVersion, store: { platform } }: StoreDownloadRequest) =>
   preparing.useSelector(useCallback((state: ReadonlyMap<string, StorePreparation>) => {
     const pending = state.get(id)
-    return pending?.request.installMode === "stream" && (!account || pending.account === account) &&
-      pending.request.store.platform === platform && pending.request.internalVersion === internalVersion
+    if (!pending || (account && pending.account !== account) ||
+        pending.request.store.platform !== platform || pending.request.internalVersion !== internalVersion) return
+    return pending.request.installMode ?? "download"
   }, [id, account, internalVersion, platform]))
 
 export const canDirectlyInstallStoreApp = (store: Store) => store.platform === PLATFORM.IOS && !Device.isiOSAppOnMac
 
-const matchesStoreDownload = (down: DownloadTaskDown, request: StoreDownloadRequest, account: string) =>
-  !down.tf && down.accountEmail === account &&
+export const matchesStoreDownload = (down: DownloadTaskDown, request: StoreDownloadRequest, account = request.account) =>
+  !down.tf && (!account || down.accountEmail === account) &&
   down.storePlatform === request.store.platform &&
   (request.internalVersion ? down.externalVersionId === request.internalVersion : down.storeRequestedLatest === true)
 
 export const requestStoreDownload = async (
   request: StoreDownloadRequest,
-  onBeforeDownload?: () => void,
+  { canStart, onBeforeDownload }: { canStart?: () => boolean; onBeforeDownload?: () => void } = {},
 ): Promise<boolean> => {
   const { id, internalVersion, store, icon, installMode } = request
   const stream = installMode === "stream"
@@ -84,12 +85,15 @@ export const requestStoreDownload = async (
 
   const { down: previous, status } = getAppState(id)
   const hasPartial = previous && !stream && !previous.installMode && status === "failed" && FileManager.existsSync(zipPath(previous))
-  if (previous && status !== "completed" && (stream || previous.installMode || status !== "failed" || hasPartial)) {
+  const hasExisting = previous && status !== "completed" && (stream || previous.installMode || status !== "failed" || hasPartial)
+  const stopping = hasExisting && (status === "downloading" || (stream && status === "fetching"))
+  if (!stopping && canStart?.() === false) return false
+  if (hasExisting) {
     if (!matchesStoreDownload(previous, request, auth.account))
       throw new Error(tr("已有其他账号、平台或版本的任务，请在下载页继续或删除该任务"))
     if (previous.installMode !== installMode) throw new Error(tr("此 App 已有下载或安装任务，请在「下载」页查看"))
     if (stream) {
-      if (status && ["downloading", "paused", "interrupted", "failed", "cancelled"].includes(status))
+      if (status && ["fetching", "downloading", "paused", "interrupted", "failed", "cancelled"].includes(status))
         startDownload(id, previous)
       return false
     }
@@ -139,6 +143,8 @@ export const requestStoreDownload = async (
       startDownload(id, streamTask, true, descriptor)
       return true
     }
+    await downloadCleanupReady
+    checkRequest()
     const targetPath = ipaPath(down)
     if (FileManager.existsSync(targetPath) && isTestFlightPackage(targetPath))
       throw new Error(tr("已有同名 TestFlight IPA，请先移走旧文件"))
@@ -147,8 +153,6 @@ export const requestStoreDownload = async (
     const materialKey = downloadMaterialKey(down)
     const { sinf, metadata } = readStoreAuthorization(appInfo.sinf, appInfo.metadata)
     if (!materialKey) throw new Error(tr("商店下载响应缺少有效授权材料"))
-    await downloadCleanupReady
-    checkRequest()
     await downloadMaterials.put(materialKey, { sinf: sinf.toBase64String(), metadata, dpInfo: null })
     checkRequest()
 

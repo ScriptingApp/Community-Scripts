@@ -3,6 +3,7 @@ import { AppVersionList } from "./AppVersionList";
 import { AnimText } from "./AnimText"
 import { PLATFORM, type Store } from "../constants/Platform";
 import { tr } from "../localization"
+import type { StoreDownloadRequest } from "../services/api/storeDownload";
 
 export const IntentAppVersionList = () => {
   const url = String(Intent.urlsParameter?.[0]);
@@ -19,17 +20,18 @@ export const IntentAppVersionList = () => {
     .split("/")
     .slice(-2);
 
+  const openVersion = (request: StoreDownloadRequest) => {
+    const openUrl = Script.createRunSingleURLScheme("IPA-Tool", { urls: JSON.stringify(request) });
+    Safari.openURL(openUrl);
+  };
+
   return (
     <AppVersionList
       id={id}
       name={name}
       store={store}
-      callback={(_, [internalVersion]) => {
-        const openUrl = Script.createRunSingleURLScheme("IPA-Tool", {
-          urls: JSON.stringify({ id, name, internalVersion, store }),
-        });
-        Safari.openURL(openUrl);
-      }}
+      callback={(_, [internalVersion]) => openVersion({ id, name, internalVersion, store })}
+      onRequestVersion={openVersion}
     />
   );
 };

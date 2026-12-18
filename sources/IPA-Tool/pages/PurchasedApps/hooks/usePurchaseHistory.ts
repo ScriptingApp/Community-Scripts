@@ -1,114 +1,192 @@
-import { AbortController, useEffect, useRef, useState } from "scripting"
-import { getCurrentTab, Tab, type TabValue } from "../../../hooks/useTabs"
-import { queryPurchaseHistory } from "../../../services/api"
+import { AbortController, useCallback, useEffect, useMemo, useRef, useState, type ScrollPhase } from "scripting"
+import { getAuthStateSnapshot } from "../../../hooks/useAuth"
+import { getCurrentTab, subscribeToTabs, Tab } from "../../../hooks/useTabs"
 import { displayError } from "../../../localization/feedback"
-import type {
-  PurchaseHistoryStatus,
-  PurchasedAppItem,
-} from "../model/types"
+import { readPurchasedAppsSnapshot, writePurchasedAppsSnapshot } from "../../../modules/PurchasedAppsCache"
+import { queryPurchaseHistory } from "../../../services/api"
+import { storeIdToCode } from "../../../utils/countries"
+import type { PurchaseHistoryStatus, PurchasedAppItem } from "../model/types"
 
-type PurchaseHistoryState = {
-  status: Exclude<PurchaseHistoryStatus, "loading">
-  items: PurchasedAppItem[]
-  country: string
+type Scope = {
+  items?: PurchasedAppItem[]
   error: string
+  snapshotRead: boolean
+  loaded: boolean
+  request?: AbortController
+  pending?: PurchasedAppItem[]
+  scrolling: boolean
+  saveTimer?: ReturnType<typeof setTimeout>
+  refreshListeners: Set<(refreshing: boolean) => void>
 }
 
-type RefreshType = "account" | "pull"
-type LoadingState = {
-  status: "loading" | "idle"
-  type: "account" | "pull" | null
-}
+const emptyItems: PurchasedAppItem[] = []
+const cacheBatchMs = 250
 
-const initialState: PurchaseHistoryState = {
-  status: "unauthenticated",
-  items: [],
-  country: "",
-  error: "",
-}
-
-/** 仅在已购页面可见时加载当前账号的购买历史。 */
-export function usePurchaseHistory(account: string, currentTab: TabValue) {
-  const [state, setState] = useState(initialState)
-  const [loading, setLoading] = useState<LoadingState>({
-    status: account ? "loading" : "idle",
-    type: account ? "account" : null,
+const matchesHistory = (previous: PurchasedAppItem[], latest: PurchasedAppItem[]) =>
+  previous.length === latest.length && latest.every((item, index) => {
+    const old = previous[index]
+    return item.id === old.id && (!item.version || item.version === old.version)
   })
-  const loadedAccountRef = useRef("")
-  const controllerRef = useRef<AbortController | null>(null)
 
-  const reload = async (type: RefreshType = "pull"): Promise<void> => {
-    const activeTab = getCurrentTab()
-    if (activeTab !== Tab.Purchased || !account) return
-    if (type === "pull" && loading.status === "loading") return
+const reconcile = (previous: PurchasedAppItem[] | undefined, latest: PurchasedAppItem[]) => {
+  if (!previous) return latest
 
-    if (type === "account") controllerRef.current?.abort()
+  const byId = new Map(previous.map(item => [item.id, item]))
+  let changed = previous.length !== latest.length
+  const next = latest.map((item, index) => {
+    const old = byId.get(item.id)
+    changed ||= old !== previous[index]
+    if (!old) return item
+    if (!item.version || old.version === item.version) return old
+    changed = true
+    return { ...old, version: item.version, externalVersionId: undefined }
+  })
+  return changed ? next : previous
+}
 
+/** 后台读取本机快照，网络刷新只在列表停稳时提交。 */
+export const usePurchaseHistory = (account: string, country: string) => {
+  const scope = useMemo<Scope>(() => ({
+    error: "",
+    snapshotRead: false,
+    loaded: false,
+    scrolling: false,
+    refreshListeners: new Set(),
+  }), [account, country])
+  const scopeRef = useRef(scope)
+  scopeRef.current = scope
+  const [, render] = useState(0)
+  const publish = useCallback(() => {
+    void withAnimation(() => render(value => value + 1))
+  }, [])
+
+  const isCurrent = useCallback(() => {
+    if (scopeRef.current !== scope) return false
+    const auth = getAuthStateSnapshot()
+    return auth.account === account && (storeIdToCode(auth.storeFront) ?? "") === country
+  }, [scope, account, country])
+
+  const flushCache = useCallback(() => {
+    if (scope.saveTimer === undefined) return
+    clearTimeout(scope.saveTimer)
+    scope.saveTimer = undefined
+    if (country && scope.items && isCurrent()) writePurchasedAppsSnapshot(account, country, scope.items)
+  }, [scope, account, country, isCurrent])
+
+  const scheduleCacheWrite = useCallback(() => {
+    scope.saveTimer ??= setTimeout(flushCache, cacheBatchMs)
+  }, [scope, flushCache])
+
+  const showItems = useCallback((items: PurchasedAppItem[]) => {
+    scope.items = items
+    scope.error = ""
+    publish()
+  }, [scope, publish])
+
+  const applyPending = useCallback(() => {
+    const pending = scope.pending
+    if (scope.scrolling || !pending || !isCurrent() || getCurrentTab() !== Tab.Purchased) return
+    scope.pending = undefined
+
+    const next = reconcile(scope.items, pending)
+    scope.loaded = true
+    if (next === scope.items) return
+    showItems(next)
+    scheduleCacheWrite()
+  }, [scope, isCurrent, showItems, scheduleCacheWrite])
+
+  const onScrollPhaseChange = useCallback((_previous: ScrollPhase, phase: ScrollPhase) => {
+    if (getCurrentTab() !== Tab.Purchased) return
+    scope.scrolling = phase !== "idle"
+    applyPending()
+  }, [scope, applyPending])
+
+  const subscribeRefreshing = useCallback((update: (refreshing: boolean) => void) => {
+    scope.refreshListeners.add(update)
+    update(scope.items !== undefined && scope.request !== undefined)
+    return () => { scope.refreshListeners.delete(update) }
+  }, [scope])
+
+  const reload = useCallback(async () => {
+    if (!account || scope.request || getCurrentTab() !== Tab.Purchased || !isCurrent()) return
     const controller = new AbortController()
-    controllerRef.current = controller
-    setLoading({
-      status: "loading",
-      type,
-    })
+    scope.request = controller
 
+    if (scope.error) {
+      scope.error = ""
+      publish()
+    }
     try {
+      let snapshot: PurchasedAppItem[] | undefined
+      if (!scope.snapshotRead) {
+        await Thread.runInBackground(() => {
+          snapshot = readPurchasedAppsSnapshot(account, country)
+        }).catch(() => undefined)
+      }
+      if (controller.signal.aborted || !isCurrent()) return
+      scope.snapshotRead = true
+      if (snapshot) showItems(snapshot)
+      if (scope.items) scope.refreshListeners.forEach(update => update(true))
+
       const result = await queryPurchaseHistory(controller.signal)
-      loadedAccountRef.current = account
+      if (controller.signal.aborted || !isCurrent() || result.country !== country) return
 
-      const nextStatus = result.apps.length ? "ready" : "empty"
-      const unchanged = type === "pull"
-        && state.items.length === result.apps.length
-      if (unchanged) return
+      let unchanged = false
+      while (scope.items) {
+        const previous = scope.items
+        await Thread.runInBackground(() => {
+          unchanged = matchesHistory(previous, result.apps)
+        })
+        if (controller.signal.aborted || !isCurrent()) return
+        if (previous === scope.items) break
+      }
 
-      withAnimation(() => setState({
-        status: nextStatus,
-        items: result.apps,
-        country: result.country,
-        error: "",
-      }))
+      if (unchanged) {
+        scope.loaded = true
+        scope.pending = undefined
+        return
+      }
+      scope.pending = result.apps
+      applyPending()
     } catch (error) {
-      if (error instanceof Error && error.name === "AbortError") return
-      if (type === "pull") return
-      const message = displayError(error, "无法加载购买记录，请重试")
-      withAnimation(() => setState({
-        status: "error",
-        items: [],
-        country: "",
-        error: message,
-      }))
+      if (controller.signal.aborted || !isCurrent() || scope.items) return
+      scope.error = displayError(error, "无法加载购买记录，请重试")
+      publish()
     } finally {
-      if (controllerRef.current === controller) {
-        controllerRef.current = null
-        setLoading({ status: "idle", type: null })
+      if (scope.request === controller) {
+        scope.request = undefined
+        scope.refreshListeners.forEach(update => update(false))
       }
     }
-  }
+  }, [account, country, scope, isCurrent, publish, showItems, applyPending])
 
   useEffect(() => {
-    const loadedAccount = loadedAccountRef.current
-    if (!account || (loadedAccount && loadedAccount !== account)) {
-      controllerRef.current?.abort()
-      controllerRef.current = null
-      loadedAccountRef.current = ""
-      if (state.status !== "unauthenticated" || state.items.length) {
-        withAnimation(() => setState(initialState))
-      }
-      if (!account) return
+    const cancel = () => {
+      scope.scrolling = false
+      const controller = scope.request
+      if (!controller) return
+      scope.request = undefined
+      controller.abort()
+      scope.refreshListeners.forEach(update => update(false))
     }
-
-    if (currentTab !== Tab.Purchased) return
-    if (loadedAccountRef.current === account) return
-
-    reload("account")
+    const onTabChanged = (tab: number) => {
+      if (tab !== Tab.Purchased) return cancel()
+      applyPending()
+      if (!scope.loaded) void reload()
+    }
+    const unsubscribe = subscribeToTabs(onTabChanged)
+    onTabChanged(getCurrentTab())
     return () => {
-      controllerRef.current?.abort()
+      unsubscribe()
+      cancel()
+      flushCache()
     }
-  }, [account, currentTab])
+  }, [scope, reload, applyPending, flushCache])
 
-  const status: PurchaseHistoryStatus = loading.status === "loading"
-    && loading.type === "account"
-    ? "loading"
-    : state.status
+  const items = scope.items ?? emptyItems
+  const status: PurchaseHistoryStatus = !account ? "unauthenticated"
+    : items.length ? "ready"
+      : scope.items ? "empty" : scope.error ? "error" : "loading"
 
-  return { ...state, status, loading, reload }
+  return { items, status, error: scope.error, reload, onScrollPhaseChange, subscribeRefreshing, scheduleCacheWrite }
 }

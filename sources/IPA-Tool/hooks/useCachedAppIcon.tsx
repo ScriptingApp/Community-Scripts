@@ -1,4 +1,4 @@
-import { useEffect, useObservable, type Color, type CommonViewProps } from "scripting";
+import { useEffect, useMemo, useObservable, type CommonViewProps } from "scripting";
 import {
   getAppIconAsset,
   putAppIconAsset,
@@ -7,205 +7,164 @@ import {
 import {
   AppIconAccentBackground,
   isUsableDominantColor,
-  makeAppIconAccentColor,
 } from "../components/AppIconStyle";
 
-export type CachedAppIconState = {
-  iconUrl: string | null;
+type CachedIconAsset = {
   image: UIImage | null;
   dominantColors: RGBAColor[];
-  accentColor?: Color;
+};
+
+type CachedAppIcon = CachedIconAsset & {
   background?: CommonViewProps["background"];
 };
 
-export type CachedAppIcon = Omit<CachedAppIconState, "iconUrl">;
-
-const emptyState = (iconUrl: string | null = null): CachedAppIconState => ({
-  iconUrl,
+const emptyIcon: CachedIconAsset = {
   image: null,
   dominantColors: [],
-  accentColor: undefined,
-  background: undefined,
-});
+};
 
-const memoryCache = new Map<string, CachedAppIconState>();
-const pendingCache = new Map<string, Promise<CachedAppIconState>>();
+type PendingIcon = {
+  image: Promise<UIImage | null>;
+  readColors: () => Promise<RGBAColor[]>;
+};
 
-const parseCachedColors = (raw?: string | null) => {
-  if (!raw) return [] as RGBAColor[];
+const pendingCache = new Map<string, PendingIcon>();
+const nextIconTask = () => new Promise<void>(resolve => setTimeout(resolve, 0));
+
+const isCachedColor = (value: unknown): value is RGBAColor => {
+  if (!value || typeof value !== "object") return false;
+  const { red, green, blue, alpha, hex } = value as Partial<RGBAColor>;
+  return typeof hex === "string"
+    && [red, green, blue, alpha].every(channel =>
+      typeof channel === "number" && channel >= 0 && channel <= 1);
+};
+
+const parseCachedColors = (raw: string | null): RGBAColor[] | null => {
+  if (!raw) return null;
   try {
-    const parsed = JSON.parse(raw) as RGBAColor | RGBAColor[];
-    return (Array.isArray(parsed) ? parsed : [parsed]).filter(
-      color => typeof color?.hex === "string"
-    );
+    const colors: unknown = JSON.parse(raw);
+    return Array.isArray(colors) && colors.every(isCachedColor) ? colors : null;
   } catch {
-    return [] as RGBAColor[];
+    return null;
   }
 };
 
 const extractDominantColors = (image: UIImage) => {
   try {
-    const dominantColors = (
-      image as UIImage & {
-        dominantColors?: (count?: number) => DominantColor[];
-      }
-    ).dominantColors;
-    if (typeof dominantColors !== "function") return [];
-
-    return dominantColors
-      .call(image, 8)
+    const colors = image.dominantColors(8)
       .filter(isUsableDominantColor)
       .map(item => item.color);
+    return colors.length ? colors : emptyIcon.dominantColors;
   } catch {
-    return [];
+    return emptyIcon.dominantColors;
   }
 };
 
-const buildState = (
-  iconUrl: string,
-  image: UIImage | null,
-  dominantColors: RGBAColor[] = []
-): CachedAppIconState => ({
-  iconUrl,
-  image,
-  dominantColors,
-  accentColor: dominantColors.length
-    ? makeAppIconAccentColor(dominantColors)
-    : undefined,
-  background: dominantColors.length ? (
-    <AppIconAccentBackground colors={dominantColors} />
-  ) : undefined,
-});
-
-const readCachedState = async (iconUrl: string) => {
+const readCachedIcon = async (iconUrl: string) => {
   const cached = await getAppIconAsset(iconUrl);
   if (!cached?.image) return null;
 
   const image = UIImage.fromData(cached.image);
-  if (!image) return null;
-
-  const savedColors = parseCachedColors(cached.dominant_color);
-  if (savedColors.length) return buildState(iconUrl, image, savedColors);
-  const dominantColors = extractDominantColors(image);
-  if (dominantColors.length) {
-    await updateAppIconAssetDominantColors(iconUrl, dominantColors).catch(() => {});
-  }
-  return buildState(iconUrl, image, dominantColors);
+  return image ? { image, palette: cached.dominant_color } : null;
 };
 
 const loadCachedAppIcon = async (
-  iconUrl: string
-): Promise<CachedAppIconState> => {
-  const cached = await readCachedState(iconUrl);
-  if (cached) return cached;
+  iconUrl: string,
+  publishImage: (image: UIImage) => void,
+  publishColors: (colors: RGBAColor[]) => void,
+) => {
+  const cached = await readCachedIcon(iconUrl).catch(() => null);
+  const image = cached?.image ?? await UIImage.fromURL(iconUrl);
+  if (!image) return;
 
-  try {
-    const image = await UIImage.fromURL(iconUrl);
-    if (!image) return buildState(iconUrl, null);
+  publishImage(image);
+  await nextIconTask();
 
-    const dominantColors = extractDominantColors(image);
-    await putAppIconAsset({
-      iconUrl,
-      image: image.toPNGData(),
-      dominantColors,
-    }).catch(() => {});
-
-    return buildState(iconUrl, image, dominantColors);
-  } catch {
-    return buildState(iconUrl, null);
+  const savedColors = parseCachedColors(cached?.palette ?? null);
+  if (savedColors) {
+    publishColors(savedColors.length ? savedColors : emptyIcon.dominantColors);
+    return;
   }
+
+  const dominantColors = extractDominantColors(image);
+  publishColors(dominantColors);
+
+  await nextIconTask();
+  if (cached) return updateAppIconAssetDominantColors(iconUrl, dominantColors);
+  const png = image.toPNGData();
+  if (!png) return;
+  return putAppIconAsset({ iconUrl, image: png, dominantColors });
 };
 
 const resolveCachedAppIcon = (iconUrl: string) => {
-  const cached = memoryCache.get(iconUrl);
-  if (cached) return Promise.resolve(cached);
-
   const pending = pendingCache.get(iconUrl);
   if (pending) return pending;
 
-  const request = loadCachedAppIcon(iconUrl).then(state => {
-    if (state.image && state.dominantColors.length) memoryCache.set(iconUrl, state);
-    return state;
-  }).finally(() => {
-    if (pendingCache.get(iconUrl) === request) pendingCache.delete(iconUrl);
-  });
+  const image = Promise.withResolvers<UIImage | null>();
+  const colors = Promise.withResolvers<RGBAColor[]>();
+  let accentPublished = false;
+  const request: PendingIcon = {
+    image: image.promise,
+    readColors: () => accentPublished ? nextIconTask().then(() => colors.promise) : colors.promise,
+  };
   pendingCache.set(iconUrl, request);
+  void loadCachedAppIcon(iconUrl, image.resolve, palette => {
+    accentPublished = palette.length > 0;
+    colors.resolve(palette);
+  })
+    .catch(() => {})
+    .finally(() => {
+      image.resolve(null);
+      colors.resolve(emptyIcon.dominantColors);
+      pendingCache.delete(iconUrl);
+    });
   return request;
 };
 
-/** 清理已交给组件持有的图标内存；不影响 SQLite 缓存。 */
-export const clearCachedAppIconMemory = (iconUrl?: string) => {
-  if (iconUrl) {
-    memoryCache.delete(iconUrl);
-  } else {
-    memoryCache.clear();
-  }
-};
-
-/** 预先完成图标缓存和主色解析，供需要一次性展示完整卡片的页面使用。 */
-export const preloadCachedAppIcon = (iconUrl: string) =>
-  resolveCachedAppIcon(iconUrl).then(() => {
-    clearCachedAppIconMemory(iconUrl);
-  });
-
-/** 复用图标缓存和下载逻辑，只返回主色，不把 UIImage 交给调用方。 */
-export const loadCachedAppIconColors = (iconUrl: string) =>
-  resolveCachedAppIcon(iconUrl).then(state => {
-    clearCachedAppIconMemory(iconUrl);
-    return state.dominantColors;
-  });
-
-const initialState = (iconUrl?: string | null) => {
-  const nextIconUrl = iconUrl ?? null;
-  return nextIconUrl
-    ? (memoryCache.get(nextIconUrl) ?? emptyState(nextIconUrl))
-    : emptyState(null);
-};
-
-export const useCachedAppIcon = (iconUrl?: string | null, animate = false): CachedAppIcon => {
-  const state = useObservable<CachedAppIconState>(initialState(iconUrl));
+const useCachedAppIconValue = <Value,>(
+  read: (request: PendingIcon) => Promise<Value>,
+  fallback: Value,
+  iconUrl?: string | null,
+): Value => {
+  const state = useObservable({ url: iconUrl, value: fallback });
+  const current = state.value;
 
   useEffect(() => {
     if (!iconUrl) return;
 
     let active = true;
-    const apply = (next: CachedAppIconState) => {
-      if (state.value === next) return;
-      if (animate) {
-        void withAnimation(() => state.setValue(next));
-        return;
-      }
-      state.setValue(next);
-    };
-    const cached = memoryCache.get(iconUrl);
-    if (cached) {
-      apply(cached);
-      clearCachedAppIconMemory(iconUrl);
-      return () => {
-        active = false;
-        clearCachedAppIconMemory(iconUrl);
-      };
-    }
-
-    resolveCachedAppIcon(iconUrl).then(nextState => {
-      if (active) apply(nextState);
-      clearCachedAppIconMemory(iconUrl);
+    void read(resolveCachedAppIcon(iconUrl)).then(value => {
+      if (!active) return;
+      const previous = state.value;
+      if (Object.is(previous.url === iconUrl ? previous.value : fallback, value)) return;
+      state.setValue({ url: iconUrl, value });
     });
 
-    return () => {
-      active = false;
-      clearCachedAppIconMemory(iconUrl);
-    };
-  }, [iconUrl, animate]);
+    return () => { active = false; };
+  }, [iconUrl, read, fallback]);
 
-  const current = state.value;
-  const isCurrentIcon = current.iconUrl === (iconUrl ?? null);
-  return isCurrentIcon
-    ? {
-      image: current.image,
-      dominantColors: current.dominantColors,
-      accentColor: current.accentColor,
-      background: current.background,
-    }
-    : emptyState();
+  return current.url === iconUrl ? current.value : fallback;
 };
+
+const readIcon = async (request: PendingIcon) => {
+  const [image, dominantColors] = await Promise.all([request.image, request.readColors()]);
+  return image ? { image, dominantColors } : emptyIcon;
+};
+const readImage = (request: PendingIcon) => request.image;
+const readColors = (request: PendingIcon) => request.readColors();
+
+export const useCachedAppIcon = (iconUrl?: string | null): CachedAppIcon => {
+  const icon = useCachedAppIconValue(readIcon, emptyIcon, iconUrl);
+  return useMemo(() => ({
+    ...icon,
+    background: icon.dominantColors.length
+      ? <AppIconAccentBackground colors={icon.dominantColors} />
+      : undefined,
+  }), [icon]);
+};
+
+export const useCachedAppIconImage = (iconUrl?: string | null) =>
+  useCachedAppIconValue(readImage, null, iconUrl);
+
+export const useCachedAppIconColors = (iconUrl?: string | null) =>
+  useCachedAppIconValue(readColors, emptyIcon.dominantColors, iconUrl);

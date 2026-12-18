@@ -2,6 +2,7 @@ import {
   Button,
   Divider,
   Menu,
+  ProgressView,
   useEffect,
   useMemo,
   useRef,
@@ -12,16 +13,20 @@ import { AnimText } from "../../../components/AnimText";
 import { purchasedDateMenuAction } from "../model/purchasedDateMenuAction";
 import type { PurchasedDateOption } from "../model/purchasedDateOptions";
 
-/** 显示当前月份，并只在可视月份变化时更新自身。 */
+/** 独立显示当前可视月份与刷新状态。 */
 export default function PurchasedDateMenu({
   options,
+  subscribeRefreshing,
 }: {
   options: PurchasedDateOption[];
+  subscribeRefreshing: (update: (refreshing: boolean) => void) => () => void;
 }) {
   const optionsRef = useRef(options);
   optionsRef.current = options;
 
   const [selectedKey, setSelectedKey] = useState(options[0]?.key ?? "");
+  const [refreshing, setRefreshing] = useState(false);
+  useEffect(() => subscribeRefreshing(setRefreshing), [subscribeRefreshing]);
   const selectedKeyRef = useRef(selectedKey);
   selectedKeyRef.current = selectedKey;
 
@@ -88,13 +93,13 @@ export default function PurchasedDateMenu({
     <Menu
       label={
         <VStack padding={14} glassEffect={glass}>
-          <AnimText
-            font="footnote"
-            fontWeight="medium"
-            foregroundStyle="label"
-          >
-            {selectedOption?.label ? `${selectedOption.label} ⌄` : "(￣▽￣)"}
-          </AnimText>
+          {refreshing ? (
+            <ProgressView progressViewStyle="circular" controlSize="small" allowsHitTesting={false} />
+          ) : (
+            <AnimText font="footnote" fontWeight="medium" foregroundStyle="label">
+              {selectedOption?.label ? `${selectedOption.label} ⌄` : "(￣▽￣)"}
+            </AnimText>
+          )}
         </VStack>
       }
     >

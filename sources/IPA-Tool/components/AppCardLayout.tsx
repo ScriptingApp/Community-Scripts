@@ -3,10 +3,13 @@ import { tr } from "../localization"
 
 const defaultOutline = { light: "rgba(255,255,255,0.56)", dark: "rgba(255,255,255,0.26)" } as const
 
+type CardIcon = { image: UIImage } | { imageUrl: string }
+
 type Props = {
   name: string
   titleLineLimit?: number
-  icon?: { image: UIImage } | { imageUrl: string } | { systemName: string } | null
+  icon?: CardIcon | null
+  artwork?: VirtualNode
   accentBackground?: CommonViewProps["background"]
   outline?: DynamicShapeStyle
   headerAccessory?: VirtualNode
@@ -57,26 +60,24 @@ export function AppCardHistoryLabel({ iconOnly = false }: { iconOnly?: boolean }
   )
 }
 
+const renderCardIcon = (icon: Props["icon"], compact: boolean) => {
+  const size = compact ? 48 : 80
+  const frame = { width: size, height: size }
+  if (!icon) return <Rectangle fill="clear" frame={frame} accessibilityHidden />
+  return (
+    <Image {...icon} resizable frame={frame} accessibilityHidden
+      clipShape={{ type: "rect", cornerRadius: compact ? 11 : 17, style: "continuous" }} />
+  )
+}
+
 export default function AppCardLayout({
-  name, titleLineLimit, icon, accentBackground, outline, headerAccessory, history, rowLink, details, download,
+  name, titleLineLimit, icon, artwork, accentBackground, outline, headerAccessory, history, rowLink, details, download,
   placeholder = false, compact = false,
 }: Props) {
-  const iconSize = compact ? 48 : 80
-  const iconFrame = { width: iconSize, height: iconSize }
   const title = (
     <Text font="body" fontWeight="semibold" truncationMode="tail" lineLimit={titleLineLimit ?? (compact ? 2 : 1)}>{name}</Text>
   )
-  const appIcon = !icon ? <Rectangle fill="clear" frame={iconFrame} accessibilityHidden />
-    : "systemName" in icon ? <Image {...icon} font="title2" foregroundStyle="secondaryLabel" frame={iconFrame} accessibilityHidden />
-    : (
-    <Image
-      {...icon}
-      resizable
-      frame={iconFrame}
-      clipShape={{ type: "rect", cornerRadius: compact ? 11 : 17, style: "continuous" }}
-      accessibilityHidden
-    />
-  )
+  const appIcon = artwork ?? renderCardIcon(icon, compact)
   const summary = compact ? (
     <HStack spacing={10} frame={{ maxWidth: "infinity", minHeight: 44, alignment: "leading" }} contentShape="rect"
       simultaneousGesture={rowLink?.action ? TapGesture().onEnded(rowLink.action) : undefined}

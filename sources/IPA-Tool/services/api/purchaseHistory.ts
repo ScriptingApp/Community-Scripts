@@ -8,11 +8,9 @@ import {
   getPurchaseHistoryRequest,
   setPurchaseHistoryRequest,
 } from "../appleStore/runtime/purchaseHistoryRequestCache"
-import {
-  closeSapSigner,
-  initializeSapSigner,
-} from "../../web-sap-signer"
+import { SapSignerSession } from "../../web-sap-signer"
 import { storeIdToCode } from "../../utils/countries"
+import { storefrontCode } from "../appleStore/runtime/storeAccounts"
 import type { AbortController } from "scripting"
 import { tr } from "../../localization"
 
@@ -42,7 +40,7 @@ export const queryPurchaseHistory = async (
     }
   }
 
-  const signer = initializeSapSigner(guid, { useCache })
+  const signer = SapSignerSession.initialize(guid, { useCache })
 
   try {
     const apps = await service.query(signer, signal)
@@ -52,7 +50,6 @@ export const queryPurchaseHistory = async (
     }
     return { apps, country }
   } finally {
-    await closeSapSigner()
+    await signer.close()
   }
 }
-import { storefrontCode } from "../appleStore/runtime/storeAccounts"

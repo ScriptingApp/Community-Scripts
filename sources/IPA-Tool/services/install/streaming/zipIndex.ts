@@ -98,19 +98,17 @@ const readZip64End = async (end: NonNullable<ReturnType<typeof findEnd>>, read: 
 
 export const readZipIndex = async (sourceSize: number, read: ReadZipRange) => {
   if (!Number.isSafeInteger(sourceSize) || sourceSize < endLength || sourceSize >= 0xffffffff) throw invalidZip()
-  const initialSize = Math.min(sourceSize, minimumTailLength)
-  let tail = await read(sourceSize - initialSize, initialSize)
-  let end = findEnd(tail, sourceSize)
-  if (!end && initialSize < sourceSize) {
-    const size = Math.min(sourceSize, maximumZipTail)
-    tail = await read(sourceSize - size, size)
-    end = findEnd(tail, sourceSize)
-  }
+  const tailOffset = Math.max(0, sourceSize - maximumZipTail)
+  const tail = await read(tailOffset, sourceSize - tailOffset)
+  const end = findEnd(tail, sourceSize)
   if (!end) throw invalidZip()
 
-  const tailOffset = sourceSize - tail.size
-  const readWithTail: ReadZipRange = async (offset, size) =>
-    offset >= tailOffset ? tail.slice(offset - tailOffset, offset - tailOffset + size) : read(offset, size)
+  const readWithTail: ReadZipRange = async (offset, size) => {
+    const endOffset = offset + size
+    if (endOffset <= tailOffset) return read(offset, size)
+    if (offset >= tailOffset) return tail.slice(offset - tailOffset, endOffset - tailOffset)
+    return Data.combine([await read(offset, tailOffset - offset), tail.slice(0, endOffset - tailOffset)])
+  }
   const { offset, size, count, position } = end.offset + end.size === end.position ? end : await readZip64End(end, readWithTail)
   if (!count || count > Math.floor(size / directoryHeaderLength) || size !== position - offset)
     throw invalidZip()
@@ -160,7 +158,7 @@ export const readZipIndex = async (sourceSize: number, read: ReadZipRange) => {
     entry.limit = entries[index + 1]?.offset ?? offset
     if (entry.offset + 30 + entry.nameSize + entry.compressed > entry.limit) throw invalidZip()
   }
-  return entries
+  return { entries, tailOffset, tail, read: readWithTail }
 }
 
 export const localExtraSize = (entry: ZipEntry, header: Data) => {
@@ -188,23 +186,34 @@ export const crc32 = (bytes: Uint8Array) => {
   return (crc ^ 0xffffffff) >>> 0
 }
 
-export const readZipPlist = async (entry: ZipEntry, read: ReadZipRange) => {
+export const checkZipPlistSize = (entry: ZipEntry) => {
   if (!entry.expanded || !entry.compressed || entry.expanded > maximumMetadataSize || entry.compressed > maximumMetadataSize)
     throw invalidZip()
-  const headerSize = 30 + entry.nameSize
-  const candidate = await read(entry.offset, headerSize + entry.compressed)
-  const extra = localExtraSize(entry, candidate.slice(0, headerSize))
-  const compressed = extra ? await read(entry.offset + headerSize + extra, entry.compressed) : candidate.slice(headerSize)
-  let data = compressed
-  if (entry.method !== 0) {
-    try {
-      data = compressed.decompressed(entry.method === 8 ? CompressionAlgorithm.zlib : CompressionAlgorithm.lzfse)
-    } catch {
-      throw invalidZip()
-    }
+}
+
+export const decodeZipPlist = (entry: ZipEntry, compressed: Data) => {
+  let data: Data
+  try {
+    data = entry.method === 0 ? compressed :
+      compressed.decompressed(entry.method === 8 ? CompressionAlgorithm.zlib : CompressionAlgorithm.lzfse)
+  } catch {
+    throw invalidZip()
   }
   if (data.size !== entry.expanded) throw invalidZip()
   const bytes = zipBytes(data)
   if (crc32(bytes) !== entry.crc) throw invalidZip()
   return plist.parse(bytes)
+}
+
+export const readZipPlist = async (entry: ZipEntry, read: ReadZipRange) => {
+  checkZipPlistSize(entry)
+  const headerSize = 30 + entry.nameSize
+  const candidate = await read(entry.offset, headerSize + entry.compressed)
+  const extra = localExtraSize(entry, candidate.slice(0, headerSize))
+  const start = headerSize + extra
+  const available = Math.max(0, candidate.size - start)
+  const remainder = entry.compressed - available
+  if (!remainder) return decodeZipPlist(entry, candidate.slice(start))
+  const missing = await read(entry.offset + start + available, remainder)
+  return decodeZipPlist(entry, available ? Data.combine([candidate.slice(start), missing]) : missing)
 }
