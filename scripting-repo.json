@@ -1,0 +1,262 @@
+{
+  "schemaVersion": 1,
+  "name": "Scripting 中文社区脚本分享",
+  "scripts": [
+    {
+      "slug": "app-store-region",
+      "path": "sources/App Store Region"
+    },
+    {
+      "slug": "app-store",
+      "path": "sources/App Store翻译"
+    },
+    {
+      "slug": "app",
+      "path": "sources/App多区价格查询"
+    },
+    {
+      "slug": "bbplayer",
+      "path": "sources/BBplayer"
+    },
+    {
+      "slug": "cloud-searcher",
+      "path": "sources/Cloud Searcher"
+    },
+    {
+      "slug": "cloudflare-panel",
+      "path": "sources/Cloudflare Panel"
+    },
+    {
+      "slug": "codex-panel",
+      "path": "sources/Codex Panel"
+    },
+    {
+      "slug": "colorful-clouds",
+      "path": "sources/Colorful Clouds"
+    },
+    {
+      "slug": "continue-in-foreground-test",
+      "path": "sources/Continue In Foreground Test"
+    },
+    {
+      "slug": "docker",
+      "path": "sources/Docker面板"
+    },
+    {
+      "slug": "gist",
+      "path": "sources/Gist"
+    },
+    {
+      "slug": "goldapi",
+      "path": "sources/Goldapi金价"
+    },
+    {
+      "slug": "health-center",
+      "path": "sources/Health Center"
+    },
+    {
+      "slug": "ipa-tool",
+      "path": "sources/IPA-Tool"
+    },
+    {
+      "slug": "iconset-helper",
+      "path": "sources/Iconset Helper"
+    },
+    {
+      "slug": "imperial-dating-system",
+      "path": "sources/Imperial Dating System"
+    },
+    {
+      "slug": "music",
+      "path": "sources/Music"
+    },
+    {
+      "slug": "netlify-panel",
+      "path": "sources/Netlify Panel"
+    },
+    {
+      "slug": "pty",
+      "path": "sources/PTY"
+    },
+    {
+      "slug": "rss",
+      "path": "sources/RSS"
+    },
+    {
+      "slug": "sf-symbol-7",
+      "path": "sources/SF Symbol 7"
+    },
+    {
+      "slug": "script-launchpad",
+      "path": "sources/Script Launchpad"
+    },
+    {
+      "slug": "scripting-melox",
+      "path": "sources/Scripting MeloX"
+    },
+    {
+      "slug": "scripting-music",
+      "path": "sources/Scripting Music"
+    },
+    {
+      "slug": "snippetintent-test",
+      "path": "sources/SnippetIntent Test"
+    },
+    {
+      "slug": "testflight",
+      "path": "sources/TestFlight魔法攻击"
+    },
+    {
+      "slug": "testfight",
+      "path": "sources/Testfight"
+    },
+    {
+      "slug": "twelvedata",
+      "path": "sources/Twelvedata金价"
+    },
+    {
+      "slug": "url-scheme",
+      "path": "sources/URL Scheme 启动台"
+    },
+    {
+      "slug": "vercel-panel",
+      "path": "sources/Vercel Panel"
+    },
+    {
+      "slug": "weibo",
+      "path": "sources/Weibo"
+    },
+    {
+      "slug": "widget-animation-demo",
+      "path": "sources/Widget Animation Demo"
+    },
+    {
+      "slug": "openapi-to-llm-text",
+      "path": "sources/openapi-to-llm-text"
+    },
+    {
+      "slug": "test",
+      "path": "sources/test"
+    },
+    {
+      "slug": "c-629fa20b",
+      "path": "sources/万年历"
+    },
+    {
+      "slug": "c-c745966c",
+      "path": "sources/上金所金价"
+    },
+    {
+      "slug": "c-8400a5d0",
+      "path": "sources/东方财富金价"
+    },
+    {
+      "slug": "c-60f63b32",
+      "path": "sources/书源阅读"
+    },
+    {
+      "slug": "c-a426e0c9",
+      "path": "sources/今日飞机"
+    },
+    {
+      "slug": "c-1daf8588",
+      "path": "sources/今日飞机 - 糖心"
+    },
+    {
+      "slug": "c-03d1b1fa",
+      "path": "sources/公交"
+    },
+    {
+      "slug": "c-6bdf47e0",
+      "path": "sources/共享脚本"
+    },
+    {
+      "slug": "c-daa8855e",
+      "path": "sources/写作助手"
+    },
+    {
+      "slug": "c-2a799769",
+      "path": "sources/南方电网"
+    },
+    {
+      "slug": "c-b58d7814",
+      "path": "sources/图标工具"
+    },
+    {
+      "slug": "c-e42021d3",
+      "path": "sources/媒体工具"
+    },
+    {
+      "slug": "c-b0bfbb91",
+      "path": "sources/子午流注"
+    },
+    {
+      "slug": "c-d6c7858f",
+      "path": "sources/常用语管理器"
+    },
+    {
+      "slug": "c-dff60902",
+      "path": "sources/彩票"
+    },
+    {
+      "slug": "c-a82e898e",
+      "path": "sources/影视推荐"
+    },
+    {
+      "slug": "c-0832f735",
+      "path": "sources/心算练习"
+    },
+    {
+      "slug": "c-a1e3b7b9",
+      "path": "sources/抖音分享下载"
+    },
+    {
+      "slug": "c-bc073346",
+      "path": "sources/文件传输助手"
+    },
+    {
+      "slug": "c-4ef8e00b",
+      "path": "sources/时间戳工具"
+    },
+    {
+      "slug": "c-7f23846d",
+      "path": "sources/电信小组件"
+    },
+    {
+      "slug": "c-72e31c83",
+      "path": "sources/紫微斗数"
+    },
+    {
+      "slug": "c-b24b170d",
+      "path": "sources/网易云歌词"
+    },
+    {
+      "slug": "c-703fece7",
+      "path": "sources/网易云音乐热评"
+    },
+    {
+      "slug": "c-8ddd05be",
+      "path": "sources/罗盘"
+    },
+    {
+      "slug": "c-3690ec4c",
+      "path": "sources/节点流量"
+    },
+    {
+      "slug": "c-c3993717",
+      "path": "sources/计算器键盘"
+    },
+    {
+      "slug": "c-38e4447e",
+      "path": "sources/透明背景"
+    },
+    {
+      "slug": "c-bea43575",
+      "path": "sources/随机配色"
+    },
+    {
+      "slug": "c-a62e5ea7",
+      "path": "sources/颜色选择器"
+    }
+  ]
+}
