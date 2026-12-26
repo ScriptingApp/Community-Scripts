@@ -7,6 +7,7 @@ import SearchResultsList from "./components/SearchResultsList";
 import SearchHomeCard, { SearchHeader } from "./components/SearchHomeCard";
 import { useSearchApps } from "./hooks/useSearchApps";
 import { useSearchHistory } from "./hooks/useSearchHistory";
+import { useSearchPurchase } from "./hooks/useSearchPurchase";
 import { tr, type AppLanguage } from "../../localization"
 
 export default function SearchNextView({ language, usesTabSearch, usesDesktopSearch }: {
@@ -16,7 +17,8 @@ export default function SearchNextView({ language, usesTabSearch, usesDesktopSea
 }) {
   const search = useSearchApps();
   const history = useSearchHistory(search.submittedQuery);
-  const { toastConfig, showToast } = useLoginToast();
+  const { toastConfig, showToast } = useLoginToast({ showLoadingMessage: true });
+  const onPurchase = useSearchPurchase(showToast);
   const [desktopVisible, setDesktopVisible] = useState(true);
   const [versionHistory, setVersionHistory] = useState<AppVersionListProps | null>(null);
   const closeVersionHistory = () => setVersionHistory(null);
@@ -64,6 +66,7 @@ export default function SearchNextView({ language, usesTabSearch, usesDesktopSea
       language={language}
       presented={search.hasSearchContent}
       onOpenHistory={setVersionHistory}
+      onPurchase={onPurchase}
       scrollProps={{
         toolbarVisibility: usesTabSearch ? { visibility: "hidden", bars: ["navigationBar"] } : undefined,
         scrollEdgeEffectStyle: usesTabSearch ? { edges: "top", style: "soft" } : undefined,

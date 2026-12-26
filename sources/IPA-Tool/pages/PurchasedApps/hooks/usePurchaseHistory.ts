@@ -235,9 +235,14 @@ export const usePurchaseHistory = (account: string, country: string) => {
       scope.refreshListeners.forEach(update => update(false))
     }
     const onTabChanged = (tab: number) => {
-      if (tab !== Tab.Purchased) return cancel()
+      if (tab !== Tab.Purchased) {
+        scope.scrolling = false
+        return
+      }
+      const hadItems = scope.items !== undefined
       applyPending()
-      if (!scope.loaded) void reload()
+      if (!hadItems && scope.items && scope.request) scope.refreshListeners.forEach(update => update(true))
+      if (!scope.loaded && !scope.error) void reload()
     }
     const unsubscribe = subscribeToTabs(onTabChanged)
     const unsubscribeCleanup = onCacheCleanup("purchased", () => {

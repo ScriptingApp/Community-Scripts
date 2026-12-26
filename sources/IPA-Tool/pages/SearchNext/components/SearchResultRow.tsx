@@ -62,11 +62,12 @@ function SearchResultError({ title, message }: { title: string; message: string 
   )
 }
 
-export default function SearchResultRow({ card, listRowInsets, onOpenHistory }: {
+export default function SearchResultRow({ card, listRowInsets, onOpenHistory, onPurchase }: {
   card: SearchCard
   language?: AppLanguage
   listRowInsets: NonNullable<CommonViewProps["listRowInsets"]>
   onOpenHistory: (history: AppVersionListProps) => void
+  onPurchase: (appId: string) => Promise<void>
 }) {
   const [app, setApp] = useState(card.app)
   const result = app && isAppSearchSuccess(app) ? app : undefined
@@ -107,8 +108,12 @@ export default function SearchResultRow({ card, listRowInsets, onOpenHistory }: 
       transition={cardTransition}
       trailingSwipeActions={{
         allowsFullSwipe: false,
-        actions: [...(downloadAction ? [downloadAction] : []),
-          ...(result ? [<SearchResultDeleteAction id={result.id} label={tr("删除下载任务")} />] : [])],
+        actions: result ? [
+          <SearchResultDeleteAction id={result.id} label={tr("删除下载任务")} />,
+          ...(downloadAction ? [downloadAction] : []),
+          <Button key="purchase" title="" systemImage="cart.badge.plus" tint="systemBlue"
+            accessibilityLabel={tr("购买")} action={() => onPurchase(result.id)} />,
+        ] : [],
       }}
     >
       <VStack

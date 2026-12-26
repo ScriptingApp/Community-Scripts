@@ -2,12 +2,13 @@ import { tr } from "../../../localization"
 export const APPLE_FAILURE_CODES = {
   CK_EXPIRED: "2034",
   CK_EMPTY_OR_EXPIRED: "2042",
+  LICENSE_ALREADY_EXISTS: "5002",
   DOWNLOAD_TEMPORARILY_UNAVAILABLE: "2059",
   LICENSE_NOT_FOUND: "9610",
 } as const
 
 const APPLE_FAILURE_MESSAGES = {
-  "5002": "发生未知错误",
+  [APPLE_FAILURE_CODES.LICENSE_ALREADY_EXISTS]: "发生未知错误",
   "2040": "已购买过，已下架",
   [APPLE_FAILURE_CODES.DOWNLOAD_TEMPORARILY_UNAVAILABLE]: "该应用暂时无法下载。",
   "1010": "该地区未上架",
@@ -42,4 +43,8 @@ export class AppInfoError extends Error {
 /** 表示 Apple 购买协议返回的业务错误。 */
 export class PurchaseError extends Error {
   name = "PurchaseError"
+
+  constructor(message: string, readonly failureType?: string) {
+    super(message)
+  }
 }

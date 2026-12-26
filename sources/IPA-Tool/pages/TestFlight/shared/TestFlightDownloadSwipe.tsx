@@ -55,8 +55,11 @@ export const testFlightDownloadSwipeModifiers = (account: string, appId: string,
     .padding(swipeActionInsets)
     .trailingSwipeActions({
       allowsFullSwipe: false,
-      actions: [...(extra ? [extra] : []), <Button title="" systemImage="trash" imageScale="small" tint="systemRed"
-        accessibilityLabel={tr("删除下载任务")} action={testFlightDownloadRemoval(account, appId, build, useTaskOwner)} />],
+      actions: [
+        <Button title="" systemImage="trash" imageScale="small" tint="systemRed"
+          accessibilityLabel={tr("删除下载任务")} action={testFlightDownloadRemoval(account, appId, build, useTaskOwner)} />,
+        ...(extra ? [extra] : []),
+      ],
     })
     .padding({ top: -swipeActionInsets.top, bottom: -swipeActionInsets.bottom })
   return popover ? row.popover(popover) : row

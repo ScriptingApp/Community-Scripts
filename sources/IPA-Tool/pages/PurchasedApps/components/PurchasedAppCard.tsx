@@ -70,7 +70,7 @@ export default function PurchasedAppCard({
     id: item.id, name: item.name, store, account, icon: item.icon,
     internalVersion: selectedVersion?.internalVersion ?? item.externalVersionId,
   }
-  const { button, downloadAction } = useStoreCardActions(request)
+  const { button, downloadAction } = useStoreCardActions(request, "icloud.and.arrow.down")
   const commerce = item.commerceYear !== undefined
   const platform = { item, registerUpdate }
   const history = (

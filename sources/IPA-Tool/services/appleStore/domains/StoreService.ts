@@ -494,7 +494,7 @@ export class StoreService {
     const { failureType, jingleDocType, customerMessage, status = 0 } = purchaseResult ?? {};
 
     const errorMessage = getAppleFailureMessage(failureType);
-    if (errorMessage) throw new PurchaseError(errorMessage);
+    if (errorMessage) throw new PurchaseError(errorMessage, failureType);
     if (jingleDocType === "purchaseSuccess" && status === 0) return salableAdamId;
 
     const message = typeof customerMessage === "string" ? customerMessage.trim() : "";

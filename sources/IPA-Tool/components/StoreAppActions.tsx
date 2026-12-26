@@ -10,7 +10,7 @@ import { canDirectlyInstallStoreApp, matchesStoreDownload, requestStoreDownload,
 import { downloadPackageSwipeButton } from "./DownloadPackageSwipe"
 import { ensureDevicePairing } from "./DevicePairing/pairingPrompt"
 
-export const useStoreCardActions = (request?: StoreDownloadRequest) => {
+export const useStoreCardActions = (request?: StoreDownloadRequest, downloadSwipeSymbol?: string) => {
   const { startAppDownload } = useStartAppDownload()
   const task = useAppsHook.useSelector(state => request ? state[request.id] : undefined)
   const available = useRsdStreamAvailable(!!request && canDirectlyInstallStoreApp(request.store))
@@ -32,7 +32,7 @@ export const useStoreCardActions = (request?: StoreDownloadRequest) => {
     button: request && <StoreDownloadButton request={request} directInstall={directInstall} startDownload={startDownload}
       canCancel={canCancel} pauseLabel={pauseLabel}
       busy={directInstall && (systemPaused || (waiting && !canCancel) || task?.status === "queued" || task?.status === "installing")} />,
-    downloadAction: !active && available ? downloadPackageSwipeButton(startDownload) : undefined,
+    downloadAction: !active && available ? downloadPackageSwipeButton(startDownload, downloadSwipeSymbol) : undefined,
   }
 }
 
