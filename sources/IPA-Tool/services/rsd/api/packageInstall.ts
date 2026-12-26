@@ -1,7 +1,9 @@
-import { Path, type AbortSignal } from "scripting"
-import { AfcUpload, afcService, type AfcUploadProgress } from "../protocol/afc/upload"
-import { installationProxyService, installStagedPackage, type DeviceInstallProgress, type DeviceInstallResult } from "../protocol/installationProxy"
-import { openRSDService, openRsdOperation, requireRsdServices, reserveRsdInstall } from "../session/device"
+import { AbortController, Path, type AbortSignal } from "scripting"
+import { ConnectionDiagnostic } from "../../../utils/connectionDiagnostics"
+import type { AfcUploadProgress } from "../protocol/afc/upload"
+import { installStagedPackage, type DeviceInstallProgress, type DeviceInstallResult } from "../protocol/installationProxy"
+import { installationProxyService } from "../routes"
+import { openAfcUpload, openRSDService, reserveRsdInstall } from "../session/device"
 import type { RSDConnection } from "../transport/connection"
 
 const stagingDirectory = "PublicStaging"
@@ -25,22 +27,60 @@ export type PackageInstallation = {
   close: () => Promise<void>
 }
 
+type PackageInstallOptions = {
+  onCleanupError?: (failure: RSDInstallCleanupError) => void
+  requestedAt?: number
+  prepareDeadline?: AbortSignal
+}
+
+type AfcOperation = Awaited<ReturnType<typeof openAfcUpload>>
+
+const waitForPreparation = async (
+  prepare: (signal: AbortSignal, onAfcOpening?: () => void) => Promise<AfcOperation>,
+  signal: AbortSignal, deadline?: AbortSignal,
+) => {
+  if (!deadline) return prepare(signal)
+  const controller = new AbortController()
+  const { promise: stopped, reject } = Promise.withResolvers<never>()
+  let phase: "preflight" | "session" | "afc" = deadline.aborted ? "preflight" : "session"
+  const stop = (reason: unknown) => {
+    controller.abort(reason)
+    if (phase === "afc") reject(reason)
+  }
+  const cancel = () => stop(signal.reason)
+  const timedOut = () => {
+    const code = "RSD_TRANSPORT_TIMEOUT"
+    stop(new Error(code, { cause: new ConnectionDiagnostic(phase, code) }))
+  }
+  deadline.addEventListener("abort", timedOut)
+  signal.addEventListener("abort", cancel)
+  if (deadline.aborted) timedOut()
+  try {
+    return await Promise.race([prepare(controller.signal, () => { phase = "afc" }), stopped])
+  } finally {
+    deadline.removeEventListener("abort", timedOut)
+    signal.removeEventListener("abort", cancel)
+  }
+}
+
 const installIpa = async (
-  upload: AfcUpload,
+  { upload, prepareWriters }: AfcOperation,
   remotePath: string,
   testFlight: boolean,
   signal: AbortSignal,
   onProgress: (progress: RSDInstallProgress) => void,
-  prepareSeconds: number,
+  requestedAt: number,
   onCleanupError?: (failure: RSDInstallCleanupError) => void,
 ): Promise<PackageInstallResult> => {
   let staged = false
   let retainStaging = false
   let installConnection: RSDConnection | undefined
   try {
+    const compact = prepareWriters ? await prepareWriters(signal) : false
+    const prepareSeconds = (Date.now() - requestedAt) / 1000
     const { total, uploadSeconds, metrics } = await upload.run(testFlight, signal,
       progress => onProgress({ phase: "upload", ...progress }),
-      error => onCleanupError?.({ resource: "staging", path: remotePath, error }))
+      error => onCleanupError?.({ resource: "staging", path: remotePath, error }), compact)
     if (!(total > 0)) return { kind: "emptyUpload" }
     staged = true
     signal.throwIfAborted()
@@ -65,12 +105,12 @@ const installIpa = async (
   }
 }
 
-/** 准备将扫描到的本地 IPA 上传并交给系统安装；退出须关闭。`requestedAt` 仅用于首回执计时（毫秒）。 */
+/** 准备上传本地 IPA，等待主路 AFC 就绪；`prepareDeadline` 只限制准备，不影响其他会话等待者，超时后在后台清理。
+ * 上传和安装沿用原取消信号，退出须关闭操作。`requestedAt` 仅用于首回执计时（毫秒）。 */
 export const preparePackageInstallation = async (
   { path: localPath, tf }: LocalInstallPackage,
   signal: AbortSignal,
-  onCleanupError?: (failure: RSDInstallCleanupError) => void,
-  requestedAt = Date.now(),
+  { onCleanupError, requestedAt = Date.now(), prepareDeadline }: PackageInstallOptions = {},
 ): Promise<PackageInstallation> => {
   signal.throwIfAborted()
   const fileName = Path.basename(localPath)
@@ -84,25 +124,32 @@ export const preparePackageInstallation = async (
     localInstallationActive = false
     releaseInstallation()
   }
-  let upload: AfcUpload
-  try {
-    await requireRsdServices([afcService, installationProxyService], signal)
-    upload = await AfcUpload.prepare(await openRsdOperation(afcService, localPath, signal), signal)
-  } catch (error) {
-    release()
-    throw error
+  const reportAfcCleanup = (error: unknown) => onCleanupError?.({ resource: "afc", error })
+  const prepare = async (prepareSignal: AbortSignal, onAfcOpening?: () => void) => {
+    let operation: AfcOperation | undefined
+    try {
+      prepareSignal.throwIfAborted()
+      operation = await openAfcUpload(localPath, prepareSignal, onAfcOpening)
+      await operation.upload.waitUntilReady(prepareSignal)
+      prepareSignal.throwIfAborted()
+      return operation
+    } catch (error) {
+      void Promise.try(() => operation?.upload.close()).catch(reportAfcCleanup).finally(release).catch(() => {})
+      throw error
+    }
   }
+  const operation = await waitForPreparation(prepare, signal, prepareDeadline)
   let pending: Promise<PackageInstallResult> | undefined
   let closing: Promise<void> | undefined
   return {
     run(onProgress) {
       if (pending) return pending
       if (closing) return Promise.reject(new Error("RSD_OPERATION_CLOSED"))
-      pending = installIpa(upload, remotePath, tf === true, signal, onProgress,
-        (Date.now() - requestedAt) / 1000, onCleanupError).finally(release)
+      pending = installIpa(operation, remotePath, tf === true, signal, onProgress,
+        requestedAt, onCleanupError).finally(release)
       return pending
     },
     close: () => closing ??= pending ? pending.then(() => {}, () => {})
-      : upload.close().catch(error => onCleanupError?.({ resource: "afc", error })).finally(release),
+      : operation.upload.close().catch(reportAfcCleanup).finally(release),
   }
 }

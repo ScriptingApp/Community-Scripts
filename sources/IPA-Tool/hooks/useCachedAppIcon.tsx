@@ -8,6 +8,7 @@ import {
   AppIconAccentBackground,
   isUsableDominantColor,
 } from "../components/AppIconStyle";
+import { captureCacheWrite } from "../utils/cacheWriteScope";
 
 type CachedIconAsset = {
   image: UIImage | null;
@@ -73,6 +74,7 @@ const loadCachedAppIcon = async (
   publishImage: (image: UIImage) => void,
   publishColors: (colors: RGBAColor[]) => void,
 ) => {
+  const cacheWrite = captureCacheWrite("icons");
   const cached = await readCachedIcon(iconUrl).catch(() => null);
   const image = cached?.image ?? await UIImage.fromURL(iconUrl);
   if (!image) return;
@@ -90,10 +92,12 @@ const loadCachedAppIcon = async (
   publishColors(dominantColors);
 
   await nextIconTask();
-  if (cached) return updateAppIconAssetDominantColors(iconUrl, dominantColors);
-  const png = image.toPNGData();
-  if (!png) return;
-  return putAppIconAsset({ iconUrl, image: png, dominantColors });
+  return cacheWrite.write(() => {
+    if (cached) return updateAppIconAssetDominantColors(iconUrl, dominantColors);
+    const png = image.toPNGData();
+    if (!png) return;
+    return putAppIconAsset({ iconUrl, image: png, dominantColors });
+  });
 };
 
 const resolveCachedAppIcon = (iconUrl: string) => {

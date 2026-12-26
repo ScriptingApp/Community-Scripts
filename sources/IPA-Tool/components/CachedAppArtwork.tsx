@@ -1,4 +1,4 @@
-import { Image } from "scripting"
+import { Image, type CommonViewProps } from "scripting"
 import { useCachedAppIconImage } from "../hooks/useCachedAppIcon"
 
 let placeholder: { light: UIImage; dark: UIImage } | undefined
@@ -7,11 +7,12 @@ const getPlaceholder = () => placeholder ??= {
   dark: UIImage.fromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGNQU9P6DwACYgF2CMWxfAAAAABJRU5ErkJggg==")!,
 }
 
-export default function CachedAppArtwork({ iconUrl, localImage, size, cornerRadius }: {
+export default function CachedAppArtwork({ iconUrl, localImage, size, cornerRadius, overlay }: {
   iconUrl?: string | null
   localImage?: UIImage | null
   size: number
   cornerRadius: number
+  overlay?: CommonViewProps["overlay"]
 }) {
   const cachedImage = useCachedAppIconImage(localImage ? undefined : iconUrl)
 
@@ -21,7 +22,8 @@ export default function CachedAppArtwork({ iconUrl, localImage, size, cornerRadi
       resizable
       frame={{ width: size, height: size }}
       clipShape={{ type: "rect", cornerRadius, style: "continuous" }}
-      accessibilityHidden
+      overlay={overlay}
+      accessibilityHidden={!overlay}
     />
   )
 }

@@ -18,12 +18,14 @@ const pairingBase64 = (value: unknown) => {
   return encoded
 }
 
-const exchangePairing = async (guid: string, clientData: string, headers: Record<string, string>) => {
+const exchangePairing = async (guid: string, clientData: string, headers: Record<string, string>, signal?: AbortSignal) => {
+  signal?.throwIfAborted()
   const reply = await request("https://auth.itunes.apple.com/auth/v1/otp/1.5/finish", {
     method: "POST",
     body: String(plist.build({ clientData, guid })),
     headers,
     timeout: 30,
+    signal,
     handleRedirect: async () => null,
   })
   if (reply.status !== 200) throw new LoginError(tr("商店登录请求失败（HTTP {0}）", reply.status))
@@ -51,19 +53,21 @@ export const getDownloadAmdHeaders = async (url: string, guid: string, signal?: 
 }
 
 export const withStoreAmd = async (
-  guid: string, submit: SubmitWithAmd, headers: Record<string, string> = APPLE_NATIVE_AUTH_HEADERS,
+  guid: string, submit: SubmitWithAmd, headers: Record<string, string> = APPLE_NATIVE_AUTH_HEADERS, signal?: AbortSignal,
 ) => {
   const identity = storeAmdIdentity(guid, true)
   const readState = () => readStoreAmdState(identity)
-  const getAmdHeaders = () => getStoreAmdHeaders(identity)
+  const getAmdHeaders = () => getStoreAmdHeaders(identity, signal)
 
   let response = await submit(getAmdHeaders)
+  signal?.throwIfAborted()
   if (response.headers.get("x-apple-amd-action") === "SP") {
     const challenge = response.headers.get("x-apple-amd-data")
     if (!challenge) throw new LoginError(tr("商店设备验证缺少挑战参数"))
     await provisionAmd(identity, readState, challenge,
-      clientData => exchangePairing(guid, clientData, headers),
+      clientData => exchangePairing(guid, clientData, headers, signal),
       state => saveStoreAmdState(identity, state),
+      signal,
     )
     response = await submit(getAmdHeaders)
   }

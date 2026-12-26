@@ -16,6 +16,7 @@ import { AppearanceConfigSection } from "./AppearanceConfigSection";
 import { ExperimentalConfigSection } from "./ExperimentalConfigSection";
 import { ConfigurationSyncSection } from "./ConfigurationSyncSection";
 import { LanguageConfigSection } from "./LanguageConfigSection";
+import { CacheCleanupSection } from "./CacheCleanupSection";
 import { ResetConfigButton } from "./ResetConfigButton";
 import { useLoginToast } from "../../../hooks";
 import { reloadPersistedAuth } from "../../../hooks/useAuth";
@@ -27,7 +28,7 @@ import { getAppLanguage, onLanguageChange, tr } from "../../../localization"
  */
 const ConfigView = ({ dismiss }: { dismiss: () => void }) => {
   const { toastConfig, showToast } = useLoginToast();
-  const [, setLanguage] = useState(getAppLanguage)
+  const [language, setLanguage] = useState(getAppLanguage)
   useEffect(() => onLanguageChange(setLanguage), [])
   return (
     <NavigationStack>
@@ -42,6 +43,16 @@ const ConfigView = ({ dismiss }: { dismiss: () => void }) => {
           listSectionSpacing={5}
         >
           <ConfigurationSyncSection onRestored={reloadPersistedAuth} showToast={showToast} />
+          <ConfigSection title={tr("设备配对")}>
+            <DevicePairingCard showToast={showToast} presentation="settings" copy={devicePairingCopy()} />
+          </ConfigSection>
+          {/* 安装配置 */}
+          <InstallConfigSection
+            initialValue={AppConfig.install}
+            onChange={value => (AppConfig.install = value)}
+          />
+          <LanguageConfigSection showToast={showToast} />
+          <CacheCleanupSection language={language} showToast={showToast} />
           {/* 下载任务配置 */}
           <DownloadConfigSection
             initialValue={AppConfig.download}
@@ -57,20 +68,11 @@ const ConfigView = ({ dismiss }: { dismiss: () => void }) => {
             initialValue={AppConfig.appearance}
             onChange={value => (AppConfig.appearance = value)}
           />
-          <LanguageConfigSection showToast={showToast} />
           {/* 实验配置 */}
           <ExperimentalConfigSection
             initialValue={AppConfig.experimental}
             onChange={value => (AppConfig.experimental = value)}
           />
-          {/* 安装配置 */}
-          <InstallConfigSection
-            initialValue={AppConfig.install}
-            onChange={value => (AppConfig.install = value)}
-          />
-          <ConfigSection title={tr("设备配对")} glassInteractive={false}>
-            <DevicePairingCard showToast={showToast} copy={devicePairingCopy()} />
-          </ConfigSection>
           {/* 底部重置按钮 */}
           <ResetConfigButton title={tr("重置应用")} showToast={showToast} dismiss={dismiss} />
         </List>

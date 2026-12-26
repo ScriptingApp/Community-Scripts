@@ -19,6 +19,7 @@ const sampleTransfer = (previous: TransferSample | null, bytes: number, time: nu
 export default function DownloadProgress({
   id,
   status,
+  systemPauseLabel,
   installMode,
   errorMessage,
   dominantColors,
@@ -26,6 +27,7 @@ export default function DownloadProgress({
 }: {
   id: string
   status: string
+  systemPauseLabel: string
   installMode?: "stream"
   errorMessage?: string
   dominantColors: RGBAColor[]
@@ -36,6 +38,7 @@ export default function DownloadProgress({
   const tint = useMemo(() => makeAppIconAccentColor(dominantColors), [dominantColors])
   sample.current = status === "downloading" ? sampleTransfer(sample.current, downloaded, Date.now()) : null
 
+  if (status === "systemPaused") return <Text {...detailStyle}>{systemPauseLabel}</Text>
   if (status === "paused" && !errorMessage) return <Text {...detailStyle}>{tr("已暂停")}</Text>
   if (status === "cancelled" && installMode === "stream")
     return <Text {...detailStyle}>{tr("安装已取消")}</Text>

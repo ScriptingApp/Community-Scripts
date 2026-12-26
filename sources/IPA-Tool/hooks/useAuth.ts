@@ -34,8 +34,11 @@ export const useAuth = () => {
   }
 
   const deleteAccount = async (account: string) => {
-    await apiDeleteAuthSession(account)
-    reloadPersistedAuth()
+    try {
+      await apiDeleteAuthSession(account)
+    } finally {
+      reloadPersistedAuth()
+    }
   }
 
   const deselectAccount = () => {

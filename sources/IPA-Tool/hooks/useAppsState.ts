@@ -309,14 +309,16 @@ export const setAppStatus = (id: string, status: DownloadStatus, errorMessage?: 
       const stamp = appFileStamp(ipaPath(expectedDown))
       if (stamp) publishedTestFlightStamps.set(expectedDown, stamp)
     }
-    const startsStreamAttempt = expectedDown?.installMode === "stream" && status === "fetching"
-    const resumesStream = expectedDown?.installMode === "stream" && status === "downloading" && prev[id]?.status === "paused"
+    const stream = expectedDown?.installMode === "stream"
+    const startsStreamAttempt = stream && status === "fetching"
+    const updatesStreamPause = stream && (status === "paused" || status === "systemPaused" ||
+      (status === "downloading" && prev[id]?.status === "paused"))
     if (startsStreamAttempt) delete _progress[id]
     return {
       [id]: {
         ...prev[id],
         status,
-        ...(errorMessage !== undefined || startsStreamAttempt || resumesStream ? { errorMessage } : {}),
+        ...(errorMessage !== undefined || startsStreamAttempt || updatesStreamPause ? { errorMessage } : {}),
       },
     }
   })

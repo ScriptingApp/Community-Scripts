@@ -16,6 +16,10 @@ constants/AppResources.ts
 
 iCloud 配置存档也在 `AppResources` 登记，但不参与 `ResettableResources`。`services/configurationSync.ts` 的白名单只引用现有资源名；云端快照使用可同步的 Keychain 项，恢复时写回各原有本地位置。本机最近一次恢复记录不随存档同步，只随本机完整重置清除。清除云端存档不会调用本机重置。
 
+已购 DAAP 与 Commerce 缓存分别登记为 `purchasedDaapCache` 和 `purchasedCommerceCache`，共用本机 `ipa_apps.db`。DAAP 每个账号和地区一行，Commerce 每个账号、地区和年份一行；只存精简 App 列表，空列表也保存。中断时保留已写入年份，不写入部分年份或订单标记。删除单个账号清除其两路缓存，完整重置清空两表；不纳入 iCloud 存档。
+
+DAAP 签名请求另存本机 Keychain 的 `purchaseHistoryRequestCache`。只存 `byDeviceAccount` 格式，键为规范化 GUID 和账号的 MD5，内容是 `items` 的 URL、请求体、签名和修订号，不含 CK。首次访问旧格式时直接清除，不迁移，不触及 SQLite 已购清单或 SAP 签名缓存。
+
 ## 2. 资源 Key 规则
 
 资源 value 必须使用受类型约束的完整 Key：
@@ -78,6 +82,8 @@ export const AppDatabaseFiles = {
 ipa_apps.db
 ├── db_apps_downloads
 ├── db_apps_card_cache
+├── db_apps_purchased_daap_cache
+├── db_apps_purchased_commerce_cache
 ├── db_apps_testflight_catalog
 ├── db_apps_download_materials
 ├── db_apps_version_cache
@@ -120,7 +126,7 @@ export const ResettableResources = [
 
 数组中的业务属性必须存在于 `AppResources`，并为每项写中文注释。通过 `satisfies readonly AppResourceName[]` 由 TypeScript 强制约束；如果写入不存在于 `AppResources` 的属性，编译时直接报错。
 
-资源是否可清理由是否进入 `ResettableResources` 决定：
+资源是否随应用重置清理由是否进入 `ResettableResources` 决定：
 
 ```text
 登记在 AppResources
@@ -135,6 +141,15 @@ export const ResettableResources = [
 
 当前 `appVersionHistory`、`tvVersionHistory` 和 `appCardCache` 已登记但不在 `ResettableResources`，因此完整重置会保留这些数据。
 
+设置页「缓存清理」单独使用 `CacheCleanupGroups`。每组只能引用已登记的 SQLite 表；卡片展示、统计、单项清理和全部清理共用这份白名单，不新增存储，也不改变完整重置。当前分组：
+
+- **应用图标**：按实际有图片的共享图标行计数，清除图片和主色。本地 IPA 内嵌图标不参与。
+- **已购列表**：同时清除 DAAP 与 Commerce；账号和 App ID 分别全局去重，不按地区、来源或年份重复计数。
+- **版本缓存**：分别统计 iOS 和 tvOS 已缓存的 App。
+- **App 资料缓存**：按 App ID 和地区统计。TestFlight 目录不参与。
+
+只在清理卡片出现时查询数量。清理和统计由本地资源工具执行，设置组件不读写表；各组独立报告统计错误，查询失败仍可清理，清理后只重新统计受影响的明细。不清理账号、会话、配对、设置、下载任务及材料、成品包或 iCloud 存档。
+
 ## 5. 清理分派
 
 统一清理入口位于：
@@ -143,7 +158,7 @@ export const ResettableResources = [
 utils/clearAppResources.ts
 ```
 
-清理时先从 `ResettableResources` 取得业务属性，再从 `AppResources` 取得完整 Key。数据库资源通过类型化的 `DatabaseResourceOwners` 读取归属：
+完整重置从 `ResettableResources` 取得业务属性，独立缓存清理从 `CacheCleanupGroups` 取得。两者都通过 `AppResources` 取得完整 Key，数据库资源通过类型化的 `DatabaseResourceOwners` 读取归属：
 
 ```ts
 const key = AppResources[name]
@@ -160,7 +175,9 @@ keychain → 直接调用 `Keychain.remove(key)`
 db → 根据 `DatabaseResourceOwners[key]` 取得对应数据库连接
 ```
 
-数据库表先检查是否存在，再使用 `DELETE FROM key` 清空数据，保留表结构和初始化状态。清空图标库后执行 `VACUUM`，回收 BLOB 占用空间。不得在仍持有数据库连接时直接删除数据库文件。
+数据库表先检查是否存在，再使用 `DELETE FROM key` 清空数据，保留表结构和初始化状态。独立清理将同库表放入同一事务，清空图标表后尝试 `VACUUM` 回收 BLOB 空间；整理失败不反转已完成的删除。不得在仍持有数据库连接时直接删除数据库文件。
+
+独立清理先使选中分组的旧写入范围失效，再等已提交的写入结束后删除。写入方在请求前取得范围，清理后只允许新请求写回。已购清理结束时移除旧的内存清单和待写队列；设置页不会自动重拉，回到已购才按原入口加载。
 
 ## 6. 重置边界
 
@@ -169,18 +186,10 @@ db → 根据 `DatabaseResourceOwners[key]` 取得对应数据库连接
 当前完整重置：
 
 - 关闭 RSD 会话，保留已下载完成的安装包；
-- 清理 `ResettableResources` 中的 Storage、Keychain、图标表、TestFlight 目录表和下载材料表资源；
+- 清理 `ResettableResources` 中的 Storage、Keychain、图标表、已购列表表、TestFlight 目录表和下载材料表资源；
 - 重建默认配置；
 - 保留 `db_apps_card_cache` 卡片缓存；
 - 保留 `db_apps_version_cache` 与 `db_apps_tv_version_history_cache` 版本历史；
 - 保留 iCloud 配置存档；确认文案说明清理和保留的范围，成功后退出当前脚本。
 
-未来如果出现独立的“清空历史版本”业务，才通过：
-
-```text
-公共 API
-→ 版本领域能力
-→ VersionCacheRepository
-```
-
-不得为了设置页完整重置提前暴露版本历史清理 API。
+设置页独立清理版本缓存仍走统一清理分派，不在版本领域能力中增加重复的删除入口。

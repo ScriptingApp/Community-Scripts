@@ -1,22 +1,10 @@
-import { Image, RoundedRectangle, Text, ZStack, useMemo } from "scripting"
+import { Image, ZStack, useMemo } from "scripting"
+import { AppArtworkBadge } from "../../../components/AppArtworkBadge"
 import CachedAppArtwork from "../../../components/CachedAppArtwork"
 import { tr } from "../../../localization"
 
 export const getDownloadIconUrl = (icon?: string | null) =>
   icon && /^https?:\/\//i.test(icon) ? icon : undefined
-
-function TestFlightBadge() {
-  return (
-    <ZStack frame={{ width: 28, height: 22 }} offset={{ x: 3, y: 2 }}
-      allowsHitTesting={false} accessibilityElement="ignore" accessibilityLabel={tr("TestFlight 安装包")}>
-      <RoundedRectangle cornerRadius={11} fill="ultraThinMaterial"
-        glassEffect={{ glass: UIGlass.regular(), shape: "capsule" }} />
-      <Text font={12} fontWeight="black" italic kerning={-0.8}
-        foregroundStyle={{ light: "#0055CC", dark: "#66B2FF" }}
-        fixedSize offset={{ x: -0.5, y: 0 }}>TF</Text>
-    </ZStack>
-  )
-}
 
 export default function AppIcon({ icon, tf = false }: {
   icon: string | null | undefined
@@ -34,7 +22,7 @@ export default function AppIcon({ icon, tf = false }: {
   return tf ? (
     <ZStack alignment="bottomTrailing" frame={frame}>
       {image}
-      <TestFlightBadge />
+      <AppArtworkBadge text={tr("TF")} accessibilityLabel={tr("TestFlight 安装包")} />
     </ZStack>
   ) : image
 }

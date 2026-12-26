@@ -4,8 +4,9 @@ import { PLATFORM, type Store } from "../../constants/Platform"
 import { formatLookupApp, StoreService } from "../appleStore"
 import { getAppCardCache, putAppCardCache } from "../../modules/AppCardCacheDB"
 
-import type { AppInfo, AppSearchSuccess } from "../../types/appStore"
+import type { AppInfo, AppLookupKind, AppSearchSuccess } from "../../types/appStore"
 import { tr } from "../../localization"
+import { captureCacheWrite } from "../../utils/cacheWriteScope"
 
 interface ApiGetAppInfoOptions {
   signal?: AbortController["signal"]
@@ -57,24 +58,34 @@ export const apiGetPlatformApp = async ({
   return data
 }
 
-/** 按 App ID 读取卡片缓存；Lookup 原始 results 为空时使用 AppInfo 兜底。 */
+/** 缓存优先；只有需要识别平台时才补查缺少类型的卡片。 */
 export const apiGetLookupApp = async (
   appId: string,
   country: string,
   signal?: AbortController["signal"],
-): Promise<AppSearchSuccess> => {
-  const cached = await getAppCardCache(appId, country)
-  if (cached) return cached
+  needsPlatform = false,
+): Promise<AppSearchSuccess | { lookupKind: AppLookupKind }> => {
+  const cacheWrite = captureCacheWrite("appCards")
+  const cached = await getAppCardCache(appId, country).catch(() => null)
+  signal?.throwIfAborted()
+  if (cached && (!needsPlatform || cached.lookupKind !== undefined)) return cached
 
-  const results = await StoreService.lookupApp(appId, country, signal)
-  const data = results.length
-    ? formatLookupApp(results[0], appId)
-    : formatAppInfoCard(await StoreService.getAppInfo({
-      salableAdamId: appId,
-      externalVersionId: undefined,
-      options: { signal },
-    }))
-  await putAppCardCache(data, country)
+  const results = await StoreService.lookupApp(appId, country, signal).catch(error => {
+    if (!cached || signal?.aborted) throw error
+    return undefined
+  })
+  signal?.throwIfAborted()
+  if (!results && cached) return cached
+  const lookup = results?.find(item => String(item.trackId) === appId)
+  const card = lookup ? formatLookupApp(lookup, appId) : cached ?? await StoreService.getAppInfo({
+    salableAdamId: appId,
+    externalVersionId: undefined,
+    options: { signal },
+  }).then(formatAppInfoCard).catch(() => undefined)
+  signal?.throwIfAborted()
+  if (!card) return { lookupKind: "unknown" }
+  const data = { ...card, lookupKind: card.lookupKind ?? "unknown" } satisfies AppSearchSuccess
+  await cacheWrite.write(() => putAppCardCache(data, country)).catch(() => undefined)
   return data
 }
 

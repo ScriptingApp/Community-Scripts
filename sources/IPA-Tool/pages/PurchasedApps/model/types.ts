@@ -1,15 +1,16 @@
-import type { PurchasedAppItem } from "../../../modules/PurchasedAppsCache"
-export type { PurchasedAppCardFields, PurchasedAppItem } from "../../../modules/PurchasedAppsCache"
+import type { PurchasedAppItem as CachedPurchasedApp } from "../../../modules/PurchasedAppsCache"
+export type { PurchasedAppCardFields } from "../../../modules/PurchasedAppsCache"
 
-export type PurchasedAppPatch = Partial<Omit<PurchasedAppItem, "id">>
+export type PurchasedAppItem = CachedPurchasedApp & { commerceYear?: number }
+export type PurchasedAppPatch = Partial<Omit<PurchasedAppItem, "id" | "commerceYear">>
 export type UpdatePurchasedApp = (
-  appId: string,
+  item: PurchasedAppItem,
   patch: PurchasedAppPatch,
 ) => void
 
 export type RegisterPurchasedAppUpdate = (
   appId: string,
-  listener: () => void,
+  listener: (change: PurchasedAppPatch) => void,
 ) => () => void
 
 /** 卡片内容和滚动目标使用的动态标识。 */

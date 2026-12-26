@@ -42,7 +42,7 @@ export const InstallConfigSection = ({
   };
 
   return (
-    <ConfigSection title={tr("安装配置")} glassInteractive={false}>
+    <ConfigSection title={tr("安装配置")}>
       <ConfigItem title={tr("安装方式")}>
         <Picker
           label={<EmptyView />}

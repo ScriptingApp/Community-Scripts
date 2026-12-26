@@ -6,7 +6,7 @@ import { tr } from "../../../localization"
 const canRemove = (task: Partial<DownloadTaskState> | undefined, id: string, account: string) =>
   task?.down?.id === id && !task.down.tf && !!account && task.down.accountEmail === account &&
   (task.status === "queued" || task.status === "downloading" || task.status === "cancelled" || task.status === "failed" ||
-    (task.down.installMode === "stream" && (task.status === "paused" || task.status === "interrupted")))
+    (task.down.installMode === "stream" && (task.status === "paused" || task.status === "systemPaused" || task.status === "interrupted")))
 
 export default function PurchasedAppSwipe({ id, account, downloadAction, children }: Pick<VStackProps, "children"> & {
   id: string

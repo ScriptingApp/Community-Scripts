@@ -14,6 +14,8 @@ const ackFrame = 2
 const endFrame = 3
 const continuationFrame = 5
 const bufferedFrame = 6
+const trackedFrame = 7
+const deliveredFrame = 8
 
 export type WorkerEndpoint = {
   port: number
@@ -21,9 +23,10 @@ export type WorkerEndpoint = {
   maxBatchFrames?: number
   bufferedWrite?: boolean
   preferredWriteSize?: number
+  drainOnClose?: boolean
 }
 export const connectChannel = async ({
-  port, token, maxBatchFrames = 1, bufferedWrite = false, preferredWriteSize,
+  port, token, maxBatchFrames = 1, bufferedWrite = false, preferredWriteSize, drainOnClose = false,
 }: WorkerEndpoint): Promise<RSDConnection> => {
   const batchFrames = Number.isInteger(maxBatchFrames) && maxBatchFrames > 0
     ? Math.min(maxBatchFrames, maximumBatchFrames) : 1
@@ -39,6 +42,7 @@ export const connectChannel = async ({
   const expectedProof = new Uint8Array(proof("server"))
   const connection = createConnection({ host: "127.0.0.1", port, noDelay: true })
   const ready = Promise.withResolvers<void>()
+  const drained = drainOnClose ? Promise.withResolvers<void>() : undefined
   const incoming: Uint8Array[] = []
   let partial: Uint8Array = new Uint8Array()
   let queued = 0
@@ -47,12 +51,15 @@ export const connectChannel = async ({
   let failure: Error | undefined
   let waitingRead: (() => void) | undefined
   let waitingAck: ReturnType<typeof Promise.withResolvers<void>> | undefined
+  const deliveries: (() => void)[] = []
   let writes = Promise.resolve()
+  let closing: Promise<void> | undefined
 
   const finish = (error?: Error) => {
     if (ended) return
     ended = true
     failure = error
+    deliveries.length = 0
     const cause = error ?? new Error("RSD_TRANSPORT_CONNECTION_LOST")
     if (!live) ready.reject(cause)
     waitingAck?.reject(cause)
@@ -82,7 +89,11 @@ export const connectChannel = async ({
   }
 
   connection.on("error", finish)
-  connection.on("close", () => finish(new Error("RSD_TRANSPORT_CONNECTION_LOST")))
+  if (drained) connection.on("end", () => finish())
+  connection.on("close", () => {
+    finish(new Error("RSD_TRANSPORT_CONNECTION_LOST"))
+    drained?.resolve()
+  })
   connection.on("connect", () => { void send(auth).catch(finish) })
   connection.on("data", (data: Uint8Array) => {
     if (ended) return
@@ -113,6 +124,8 @@ export const connectChannel = async ({
         const ack = waitingAck
         waitingAck = undefined
         ack.resolve()
+      } else if (type === deliveredFrame && !length && deliveries.length) {
+        void Promise.try(() => deliveries.shift()?.()).catch(finish)
       } else if (type === endFrame && !length && live) {
         finish()
       } else {
@@ -146,6 +159,18 @@ export const connectChannel = async ({
       clearTimeout(timeout)
     }
   }
+  const close = async () => {
+    if (!drained) return finish()
+    const deadline = setTimeout(() => drained.reject(new Error("RSD_TRANSPORT_CLOSE_TIMEOUT")), 15_000)
+    try {
+      if (!ended) connection.end()
+      await drained.promise
+      if (failure) throw failure
+    } finally {
+      clearTimeout(deadline)
+      finish()
+    }
+  }
   return {
     bufferedWrite: canBuffer,
     preferredWriteSize,
@@ -165,15 +190,20 @@ export const connectChannel = async ({
       queued -= result.length
       return result
     },
-    write(bytes, { batch = false, buffered = false } = {}) {
+    write(bytes, options) {
       return enqueue(async () => {
-        const batchSize = (batch ? batchFrames : 1) * maximumChunk
-        const finalFrame = buffered && canBuffer ? bufferedFrame : dataFrame
+        const batchSize = (options?.batch ? batchFrames : 1) * maximumChunk
+        const buffer = options?.buffered === true && canBuffer
         for (let offset = 0; offset < bytes.length; offset += batchSize) {
-          await confirmWrite(() => sendBatch(bytes, offset, Math.min(offset + batchSize, bytes.length), finalFrame))
+          const end = Math.min(offset + batchSize, bytes.length)
+          const delivered = buffer && end === bytes.length ? options.onDelivered : undefined
+          await confirmWrite(() => {
+            if (delivered) deliveries.push(delivered)
+            return sendBatch(bytes, offset, end, delivered ? trackedFrame : buffer ? bufferedFrame : dataFrame)
+          })
         }
       })
     },
-    async close() { finish() },
+    close: () => closing ??= close(),
   }
 }

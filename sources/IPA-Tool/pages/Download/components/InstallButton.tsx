@@ -1,11 +1,10 @@
-import { Button, Capsule, HStack, Image, Path2D, PathShape, Text, gradient, type Color, type DynamicShapeStyle } from "scripting";
+import { Button, HStack, Image, Path2D, PathShape, Text, type Color } from "scripting";
 import {
-  makeAppIconColor,
-  pickAppIconBackgroundColor,
   pickAppIconDarkModeAccentColor,
   pickAppIconLightModeAccentColor,
 } from "../../../components/AppIconStyle";
-import { tr } from "../../../localization"
+import { tr } from "../../../localization";
+import { makeDownloadActionBackground } from "./DownloadActionBackground";
 
 const glyphSize = 17;
 const glyphFrame = { width: glyphSize, height: glyphSize };
@@ -21,47 +20,6 @@ const packagePath = typeof PathShape !== "undefined" && typeof Path2D === "funct
   }
 }) : undefined;
 
-const glassFace: DynamicShapeStyle = {
-  light: gradient("linear", {
-    colors: ["rgba(255,255,255,0.71)", "rgba(250,252,251,0.42)", "rgba(246,250,249,0.24)"],
-    startPoint: "topLeading",
-    endPoint: "bottomTrailing",
-  }),
-  dark: gradient("linear", {
-    colors: ["rgba(255,255,255,0.23)", "rgba(255,255,255,0.15)", "rgba(255,255,255,0.08)"],
-    startPoint: "topLeading",
-    endPoint: "bottomTrailing",
-  }),
-};
-
-const glassRim: DynamicShapeStyle = {
-  light: gradient("linear", {
-    colors: ["rgba(255,255,255,0.94)", "rgba(255,255,255,0.44)"],
-    startPoint: "top",
-    endPoint: "bottom",
-  }),
-  dark: gradient("linear", {
-    colors: ["rgba(255,255,255,0.40)", "rgba(255,255,255,0.13)"],
-    startPoint: "top",
-    endPoint: "bottom",
-  }),
-};
-
-const supportsInstallGlass = Number.parseInt(Device.systemVersion, 10) >= 26 && typeof UIGlass !== "undefined";
-
-const glassSheen: DynamicShapeStyle = {
-  light: gradient("linear", {
-    colors: ["rgba(255,255,255,0.23)", "clear", "rgba(50,65,70,0.06)"],
-    startPoint: "topLeading",
-    endPoint: "bottomTrailing",
-  }),
-  dark: gradient("linear", {
-    colors: ["rgba(255,255,255,0.14)", "clear", "rgba(10,16,23,0.08)"],
-    startPoint: "topLeading",
-    endPoint: "bottomTrailing",
-  }),
-};
-
 const mixAccent = (color: RGBAColor | null, neutral: number, blend: number): Color => {
   if (!color) return "label";
   const [red, green, blue] = [color.red, color.green, color.blue]
@@ -73,12 +31,6 @@ export default function InstallButton({ dominantColors, action }: {
   dominantColors?: RGBAColor[];
   action: () => void;
 }) {
-  const glass = supportsInstallGlass ? UIGlass.regular() : undefined;
-  const iconColor = glass ? pickAppIconBackgroundColor(dominantColors) : null;
-  const installGlass = glass && {
-    glass: iconColor ? glass.tint(makeAppIconColor(iconColor, 0.04)) : glass,
-    shape: "capsule" as const,
-  };
   const tint = {
     light: mixAccent(pickAppIconLightModeAccentColor(dominantColors), 28, 0.39),
     dark: mixAccent(pickAppIconDarkModeAccentColor(dominantColors), 255, 0.32),
@@ -90,17 +42,7 @@ export default function InstallButton({ dominantColors, action }: {
         spacing={5}
         frame={{ width: 75, minHeight: 44 }}
         contentShape="rect"
-        background={
-          <Capsule
-            fill={installGlass ? glassSheen : glassFace}
-            stroke={installGlass ? undefined : { shapeStyle: glassRim, strokeStyle: { lineWidth: 0.75 } }}
-            frame={{ height: 35 }}
-            glassEffect={installGlass}
-            shadow={installGlass ? undefined : { color: "rgba(14,22,28,0.19)", radius: 3, y: 2 }}
-            allowsHitTesting={false}
-            accessibilityHidden
-          />
-        }
+        background={makeDownloadActionBackground(35, dominantColors)}
       >
         {packagePath ? (
           <PathShape

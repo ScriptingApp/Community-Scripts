@@ -1,26 +1,20 @@
 import { timingSafeEqual } from "node:crypto"
 import { isIP } from "node:net"
 import type { AbortSignal } from "scripting"
-import { ConnectionDiagnostic } from "../../../../utils/connectionDiagnostics"
+import { ConnectionDiagnostic, diagnosticCode } from "../../../../utils/connectionDiagnostics"
 import { PairingChannel, type PairingCredentials } from "./wire"
 import { bounded } from "../stream"
 import { connectTCP } from "../tcp"
+import { connectAlternateTCP, vpnPath, wirelessPath } from "../paths/wireless"
+import type { WirelessPath } from "../paths/types"
+import type { RSDConnection } from "../connection"
 
 export type PairingTarget = { host: string; port: number }
 export const samePairingTarget = (cached: PairingTarget | undefined, target: PairingTarget) =>
   cached?.host === target.host && cached.port === target.port
 
-const peerAddress = "10.7.0.1"
-const alternatePeerAddress = "10.7.0.2"
 const serviceType = "_remotepairing._tcp"
-const rangeStart = 49152
-const rangeEnd = 51200
-const scanBatchSize = 32
-const scanBatchTimeout = 800
-const scanConnectTimeout = 200
-const cachedAttempts = 3
 const cachedAttemptTimeout = 1500
-const alternateConnectTimeout = 350
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const mask = (1n << 64n) - 1n
@@ -63,56 +57,73 @@ const matchAdvertisement = (irk: string | undefined, signal: AbortSignal) => {
       !Bonjour.supportedServiceTypes?.some(type => type.toLowerCase().replace(/\.$/, "") === serviceType))
     return Promise.resolve(undefined)
   const key = new Uint8Array(Buffer.from(irk, "hex"))
-  return new Promise<{ addresses: string[]; port: number } | undefined>(resolve => {
+  return new Promise<{ port: number } | undefined>((resolve, reject) => {
     let browser: BonjourBrowser | undefined
     let stopped = false
     const resolving = new Set<string>()
-    const finish = (result?: { addresses: string[]; port: number }) => {
+    const pending = new Map<string, BonjourService>()
+    const finish = (result?: { port: number }, error?: unknown) => {
       if (stopped) return
       stopped = true
+      pending.clear()
       clearTimeout(timer)
       signal.removeEventListener("abort", cancel)
       browser?.stop()
       key.fill(0)
-      resolve(result)
+      if (error) reject(error)
+      else resolve(result)
+    }
+    const failed = (error?: unknown, stop = false) => {
+      const denied = ["SCRIPT_API_ACCESS_DENIED", "RSD_PERMISSION_DENIED", "ERR_PRO_REQUIRED"].includes(String(diagnosticCode(error)))
+      if (denied || stop) finish(undefined, denied ? new Error("RSD_PERMISSION_DENIED", { cause: error }) : undefined)
     }
     const cancel = () => finish()
     const timer = setTimeout(cancel, 5000)
+    const resolveNext = () => {
+      if (stopped || resolving.size >= 8) return
+      const next = pending.entries().next().value
+      if (!next) return
+      const [name, service] = next
+      pending.delete(name)
+      resolving.add(name)
+      void Promise.try(() => Bonjour.resolve(service, { timeout: 3000, includePeerToPeer: true })).then(advertisement => {
+        if (stopped) return
+        const { port, txtRecord } = advertisement
+        const tag = txtRecord.authTag && Buffer.from(decoder.decode(txtRecord.authTag), "base64")
+        if (tag?.length !== 6 || !Number.isInteger(port) || port < 1 || port > 65535) return
+        const identity = txtRecord.identifier ? decoder.decode(txtRecord.identifier) : service.name
+        if (!timingSafeEqual(tag, authenticationTag(key, identity))) return
+        finish({ port })
+      }).catch(error => failed(error)).finally(() => {
+        resolving.delete(name)
+        resolveNext()
+      })
+    }
     signal.addEventListener("abort", cancel)
     if (signal.aborted) return cancel()
     try {
       browser = Bonjour.browse({
-        type: serviceType, includePeerToPeer: true, onError: cancel,
+        type: serviceType, includePeerToPeer: true, onError: error => failed(error, true),
         onFound: service => {
-          if (stopped || resolving.has(service.name) || resolving.size >= 16) return
-          resolving.add(service.name)
-          void Bonjour.resolve(service, { timeout: 3000, includePeerToPeer: true }).then(advertisement => {
-            if (stopped) return
-            const { port, txtRecord, addresses } = advertisement
-            const tag = txtRecord.authTag && Buffer.from(decoder.decode(txtRecord.authTag), "base64")
-            if (tag?.length !== 6 || !isPairingTarget({ host: peerAddress, port })) return
-            const identity = txtRecord.identifier ? decoder.decode(txtRecord.identifier) : service.name
-            if (!timingSafeEqual(tag, authenticationTag(key, identity))) return
-            const hosts = (addresses ?? []).map(entry => entry.address)
-              .filter(host => isPairingTarget({ host, port }))
-            finish({ addresses: [...new Set(hosts)], port })
-          }).catch(() => {})
+          if (stopped || resolving.has(service.name) || pending.has(service.name) || pending.size >= 64) return
+          pending.set(service.name, service)
+          resolveNext()
         },
       })
       if (stopped) browser.stop()
-    } catch {
-      finish()
+    } catch (error) {
+      failed(error, true)
     }
   })
 }
 
 const verificationSteps = { tcp: 0, probe: 1, verification: 2 }
+const unreachableRouteCodes = new Set(["ENETDOWN", "ENETUNREACH", "EHOSTUNREACH"])
 type VerificationStep = keyof typeof verificationSteps
-type DiscoverySource = "cache" | "bonjour" | "scan"
-type PairingCandidate = { channel: PairingChannel; target: PairingTarget }
+type DiscoverySource = "cache" | "bonjour"
 type DiscoveryFailure = (step: VerificationStep, error: unknown) => void
-type ProbeOptions = {
-  connectTimeout?: number
+type VerificationOptions = {
+  connection?: RSDConnection
   deadline?: number
   verifyAfterConnect?: () => Promise<boolean>
 }
@@ -120,14 +131,14 @@ type ProbeOptions = {
 const remaining = (deadline: number | undefined, limit: number) =>
   deadline === undefined ? limit : Math.max(1, Math.min(limit, deadline - Date.now()))
 
-const probeTarget = async (
-  target: PairingTarget, signal: AbortSignal, onFailure: DiscoveryFailure,
-  { connectTimeout = 4000, deadline, verifyAfterConnect }: ProbeOptions = {},
+const verifyTarget = async (
+  record: PairingCredentials, target: PairingTarget, signal: AbortSignal, onFailure: DiscoveryFailure,
+  { connection, deadline, verifyAfterConnect }: VerificationOptions = {},
 ) => {
   let channel: PairingChannel | undefined
   let step: VerificationStep = "tcp"
   try {
-    channel = new PairingChannel(await connectTCP(target.host, target.port, remaining(deadline, connectTimeout), signal))
+    channel = new PairingChannel(connection ?? await connectTCP(target.host, target.port, remaining(deadline, 4000), signal))
     if (verifyAfterConnect && !(await verifyAfterConnect())) {
       await channel.close()
       return
@@ -135,78 +146,31 @@ const probeTarget = async (
     step = "probe"
     await bounded(channel.probe(), remaining(deadline, 6000), signal)
     signal.throwIfAborted()
+    step = "verification"
+    await bounded(channel.validate(record), remaining(deadline, 20_000), signal)
+    signal.throwIfAborted()
     return { channel, target }
   } catch (error) {
     await channel?.close()
     onFailure(step, error)
     signal.throwIfAborted()
-  }
-}
-
-const validateCandidate = async (
-  record: PairingCredentials, candidate: PairingCandidate, signal: AbortSignal, onFailure: DiscoveryFailure,
-  deadline?: number,
-) => {
-  try {
-    signal.throwIfAborted()
-    await bounded(candidate.channel.validate(record), remaining(deadline, 20_000), signal)
-    signal.throwIfAborted()
-    return candidate
-  } catch (error) {
-    await candidate.channel.close()
-    onFailure("verification", error)
-    signal.throwIfAborted()
     if ((error as Error)?.message === "RSD_PAIRING_REJECTED") throw error
   }
 }
 
-const verifyTarget = async (
-  record: PairingCredentials, target: PairingTarget, signal: AbortSignal, onFailure: DiscoveryFailure,
-  options?: ProbeOptions,
-) => {
-  const candidate = await probeTarget(target, signal, onFailure, options)
-  if (candidate) return validateCandidate(record, candidate, signal, onFailure, options?.deadline)
-}
-
-export const findAlternatePairedChannel = (
+export const findAlternatePairedChannel = async (
   record: PairingCredentials, primary: PairingTarget, signal: AbortSignal, verifyAfterConnect: () => Promise<boolean>,
+  path: WirelessPath = wirelessPath(primary.host),
 ) => {
-  if (primary.host !== peerAddress) return
-  return verifyTarget(record, { host: alternatePeerAddress, port: primary.port }, signal,
-    (step, error) => {
-      signal.throwIfAborted()
-      throw new Error("RSD_TRANSPORT_ROUTE_UNAVAILABLE", { cause: new ConnectionDiagnostic(step, error) })
-    }, { deadline: Date.now() + 1200, connectTimeout: alternateConnectTimeout, verifyAfterConnect })
-}
-
-const scanPairedPeer = async (
-  probe: (target: PairingTarget, deadline: number) => ReturnType<typeof probeTarget>,
-  validate: (candidate: PairingCandidate) => ReturnType<typeof validateCandidate>,
-  signal: AbortSignal,
-) => {
-  for (let start = rangeStart; start <= rangeEnd;) {
+  const fail: DiscoveryFailure = (step, error) => {
     signal.throwIfAborted()
-    const firstPort = start === rangeStart
-    const count = firstPort ? 1 : Math.min(scanBatchSize, rangeEnd - start + 1)
-    const deadline = Date.now() + (firstPort ? cachedAttemptTimeout : scanBatchTimeout)
-    const probes = await Promise.allSettled(Array.from({ length: count },
-      (_, index) => probe({ host: peerAddress, port: start + index }, deadline)))
-    try {
-      signal.throwIfAborted()
-      for (const result of probes) {
-        if (result.status === "rejected") throw result.reason
-        const candidate = result.value
-        if (!candidate) continue
-        result.value = undefined
-        const found = await validate(candidate)
-        if (found) return found
-      }
-    } finally {
-      await Promise.allSettled(probes.map(result =>
-        result.status === "fulfilled" ? result.value?.channel.close() : undefined))
-    }
-    start += count
+    throw new Error("RSD_TRANSPORT_ROUTE_UNAVAILABLE", { cause: new ConnectionDiagnostic(step, error) })
   }
+  const alternate = await connectAlternateTCP(path, primary.port, signal)
+    .catch(error => fail("tcp", error))
+  if (!alternate) return
+  return verifyTarget(record, { host: alternate.path.host, port: primary.port }, signal, fail,
+    { deadline: Date.now() + 1200, connection: alternate.connection, verifyAfterConnect })
 }
 
 export const findPairedChannel = async (
@@ -216,9 +180,9 @@ export const findPairedChannel = async (
   let source: DiscoverySource = cached ? "cache" : "bonjour"
   let failure: { step: VerificationStep; error: unknown; source: DiscoverySource } | undefined
   const reportFailure: DiscoveryFailure = (step, error) => {
+    if (["SCRIPT_API_ACCESS_DENIED", "RSD_PERMISSION_DENIED", "ERR_PRO_REQUIRED"].includes(String(diagnosticCode(error))))
+      throw new Error("RSD_PERMISSION_DENIED", { cause: error })
     if (failure && verificationSteps[step] < verificationSteps[failure.step]) return
-    if ((failure?.error as Error)?.message === "RSD_PAIRING_REJECTED" &&
-        (error as Error)?.message !== "RSD_PAIRING_REJECTED") return
     failure = { step, error, source }
   }
   const verify = (target: PairingTarget, timeout?: number) => {
@@ -226,35 +190,22 @@ export const findPairedChannel = async (
     const deadline = timeout === undefined ? undefined : Date.now() + timeout
     return verifyTarget(record, target, signal, reportFailure, { deadline })
   }
-  let cachedRejection: unknown
   try {
-    for (let attempt = 1; cached && !cachedRejection && attempt <= cachedAttempts; attempt++) {
-      const found = await verify(cached, cachedAttemptTimeout).catch(error => {
-        signal.throwIfAborted()
-        cachedRejection = error
-      })
-      if (found) return { ...found, attempts }
-    }
+    const found = cached ? await verify(cached, cachedAttemptTimeout) : undefined
+    if (found) return { ...found, attempts }
 
     signal.throwIfAborted()
+    const { host } = vpnPath()
+    if (cached?.host === host && failure?.step === "tcp" &&
+        unreachableRouteCodes.has(String(diagnosticCode(failure.error)))) throw new Error("RSD_PAIRING_UNREACHABLE")
     source = "bonjour"
     const advertisement = await matchAdvertisement(record.altIrk, signal)
     signal.throwIfAborted()
-    const announced = advertisement
-      ? [...new Set([peerAddress, ...advertisement.addresses])].map(host => ({ host, port: advertisement.port })) : []
-    for (const target of announced) {
-      if (cachedRejection && samePairingTarget(cached, target)) continue
-      const found = await verify(target)
-      if (found) return { ...found, attempts }
-    }
+    if (!advertisement) throw new Error("RSD_PAIRING_UNREACHABLE")
+    const target = { host, port: advertisement.port }
+    const paired = samePairingTarget(cached, target) ? undefined : await verify(target)
+    if (paired) return { ...paired, attempts }
 
-    if (cached) throw cachedRejection ?? new Error("RSD_PAIRING_UNREACHABLE")
-    source = "scan"
-    const found = await scanPairedPeer((target, deadline) => {
-      attempts++
-      return probeTarget(target, signal, reportFailure, { deadline, connectTimeout: scanConnectTimeout })
-    }, candidate => validateCandidate(record, candidate, signal, reportFailure), signal)
-    if (found) return { ...found, attempts }
     throw new Error("RSD_PAIRING_UNREACHABLE")
   } catch (error) {
     const code = (error as Error)?.message

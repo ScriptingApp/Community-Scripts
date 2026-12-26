@@ -1,3 +1,8 @@
+export type AppLookupKind = "software" | "mac-software" | "unknown";
+
+export const isAppLookupKind = (value: unknown): value is AppLookupKind =>
+  value === "software" || value === "mac-software" || value === "unknown";
+
 // 应用项搜索成功响应接口
 export interface AppSearchSuccess {
   id: string;
@@ -13,6 +18,7 @@ export interface AppSearchSuccess {
   minimumOsVersion: string;
   currency: string;
   externalVersionId?: string;
+  lookupKind?: AppLookupKind;
 }
 
 export interface AppSearchError {
@@ -59,6 +65,7 @@ export interface AppInfo {
 
 export interface ITunesSearchResultItem {
   trackId: number;
+  kind?: string;
   trackName: string;
   trackCensoredName?: string;
   artworkUrl60: string;

@@ -11,14 +11,11 @@ INTEGER = ffi.c_int
 STRING = ffi.c_char_p
 PSK_CALLBACK = ffi.CFUNCTYPE(ffi.c_uint, POINTER, STRING, POINTER, ffi.c_uint, POINTER, ffi.c_uint)
 CIPHERS = b"PSK-AES128-GCM-SHA256:PSK-AES256-CBC-SHA384:PSK-AES128-CBC-SHA"
-WANT_READ, WANT_WRITE, ZERO_RETURN = 2, 3, 6
+SSL_ERROR_SSL, WANT_READ, WANT_WRITE, ZERO_RETURN = 1, 2, 3, 6
 SET_MIN_VERSION, SET_MAX_VERSION = 123, 124
 TLS_1_2 = 0x0303
+DARWIN_RTLD_FIRST = 0x100
 MAX_PENDING = 8 * 1024 * 1024
-
-
-class ImageInfo(ffi.Structure):
-    _fields_ = [("file", STRING), ("base", POINTER), ("symbol", STRING), ("address", POINTER)]
 
 
 def bind(library, name, result, *arguments):
@@ -59,22 +56,14 @@ def accelerated_checksum(reference, limit):
 
 
 def process_library():
-    process = ffi.CDLL(None)
-    image = ImageInfo()
-    locate = bind(process, "dladdr", INTEGER, POINTER, ffi.POINTER(ImageInfo))
-    symbol = getattr(process, "SSL_connect", None)
-    if (symbol is not None and locate(ffi.cast(symbol, POINTER), ffi.byref(image))
-            and image.file and image.file.endswith(b"/openssl.framework/openssl")):
-        return process
-
     executable = ffi.create_string_buffer(4096)
     size = ffi.c_uint(len(executable))
-    path = bind(process, "_NSGetExecutablePath", INTEGER, POINTER, ffi.POINTER(ffi.c_uint))
-    if path(executable, ffi.byref(size)) != 0:
+    get_executable_path = bind(ffi.CDLL(None), "_NSGetExecutablePath", INTEGER, POINTER, ffi.POINTER(ffi.c_uint))
+    if get_executable_path(executable, ffi.byref(size)) != 0:
         raise RuntimeError("RSD_CTYPES_EXECUTABLE_PATH")
     framework = os.path.join(os.path.dirname(os.path.realpath(os.fsdecode(executable.value))),
                              "Frameworks", "openssl.framework", "openssl")
-    return ffi.CDLL(framework, mode=os.RTLD_LOCAL | os.RTLD_NOLOAD)
+    return ffi.CDLL(framework, mode=os.RTLD_LOCAL | os.RTLD_NOLOAD | DARWIN_RTLD_FIRST)
 
 
 class OpenSSL:
@@ -92,7 +81,7 @@ class OpenSSL:
         self.set_socket = bind(library, "SSL_set_fd", INTEGER, POINTER, INTEGER)
         self.connect = bind(library, "SSL_connect", INTEGER, POINTER)
         self.read = bind(library, "SSL_read", INTEGER, POINTER, POINTER, INTEGER)
-        self.write = bind(library, "SSL_write", INTEGER, POINTER, STRING, INTEGER)
+        self.write = bind(library, "SSL_write", INTEGER, POINTER, POINTER, INTEGER)
         self.clear_error = bind(library, "ERR_clear_error", None)
         self.error = bind(library, "SSL_get_error", INTEGER, POINTER, INTEGER)
         self.current_cipher = bind(library, "SSL_get_current_cipher", POINTER, POINTER)
@@ -284,9 +273,11 @@ class NativeStream:
     def flush(self):
         while self.pending and not self.is_closing():
             packet = self.pending[0]
+            length = len(packet)
+            payload = ffi.addressof(ffi.c_char.from_buffer(packet)) if isinstance(packet, memoryview) else packet
             self.engine.clear_error()
-            count = self.engine.write(self.connection, packet, len(packet))
-            if count == len(packet):
+            count = self.engine.write(self.connection, payload, length)
+            if count == length:
                 self.queued -= count
                 self.pending.popleft()
                 continue

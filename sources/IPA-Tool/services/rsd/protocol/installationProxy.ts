@@ -16,7 +16,6 @@ export type DeviceInstallResult =
   | { kind: "rejected"; code: string; description?: string }
   | { kind: "unknown"; cause: unknown }
 
-export const installationProxyService = "com.apple.mobile.installation_proxy.shim.remote"
 const browseTimeout = 8_000
 const installTimeout = 10_000
 const installResultTimeout = 300_000

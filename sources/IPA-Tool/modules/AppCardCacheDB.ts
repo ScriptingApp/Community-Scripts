@@ -1,5 +1,5 @@
 import { AppResources } from "../constants/AppResources"
-import type { AppSearchSuccess } from "../types/appStore"
+import { isAppLookupKind, type AppSearchSuccess } from "../types/appStore"
 import { getDB } from "./AppDB"
 import { tr } from "../localization"
 
@@ -49,7 +49,8 @@ export const getAppCardCache = async (
 
   try {
     const data = JSON.parse(row.data) as AppSearchSuccess
-    if (!data || String(data.id) !== appId) throw new Error(tr("无效的 App 卡片缓存"))
+    if (!data || String(data.id) !== appId || (data.lookupKind !== undefined && !isAppLookupKind(data.lookupKind)))
+      throw new Error(tr("无效的 App 卡片缓存"))
     return data
   } catch {
     await db.execute(
@@ -60,7 +61,7 @@ export const getAppCardCache = async (
   }
 }
 
-/** 写入尚未缓存的 App 卡片，同一 App ID 和国家不重复覆盖。 */
+/** 写入新卡片；已有卡片只更新 Lookup 类型。 */
 export const putAppCardCache = async (
   data: AppSearchSuccess,
   country: string,
@@ -69,9 +70,15 @@ export const putAppCardCache = async (
   const db = await getDB()
   const appId = String(data.id)
   const normalizedCountry = normalizeCountry(country)
+  const conflict = data.lookupKind === undefined ? "DO NOTHING" :
+    `DO UPDATE SET data = json_set(${TABLE_NAME}.data, '$.lookupKind', json_extract(excluded.data, '$.lookupKind'))
+      WHERE json_extract(${TABLE_NAME}.data, '$.lookupKind') IS NOT json_extract(excluded.data, '$.lookupKind')
+        AND (json_extract(excluded.data, '$.lookupKind') <> 'unknown'
+          OR json_extract(${TABLE_NAME}.data, '$.lookupKind') IS NULL)`
   await db.execute(
-    `INSERT OR IGNORE INTO ${TABLE_NAME} (app_id, country, data, updated_at)
-      VALUES (?, ?, ?, ?)`,
+    `INSERT INTO ${TABLE_NAME} (app_id, country, data, updated_at)
+      VALUES (?, ?, ?, ?)
+      ON CONFLICT(app_id, country) ${conflict}`,
     [appId, normalizedCountry, JSON.stringify(data), Date.now()],
   )
 }

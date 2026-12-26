@@ -20,6 +20,7 @@ import { useAppVersionSelection } from "../../SearchNext/store/useAppVersionSele
 import { usePurchasedAppRefresh } from "../hooks/usePurchasedAppRefresh"
 import { getAppLanguage, tr } from "../../../localization"
 import PurchasedAppSwipe from "./PurchasedAppSwipe"
+import { PurchasedCommerceAction, PurchasedCommerceArtwork, PurchasedCommerceSwipe } from "./PurchasedCommerceActions"
 import {
   hasPurchasedCardData,
   type PurchasedAppItem,
@@ -70,22 +71,26 @@ export default function PurchasedAppCard({
     internalVersion: selectedVersion?.internalVersion ?? item.externalVersionId,
   }
   const { button, downloadAction } = useStoreCardActions(request)
+  const commerce = item.commerceYear !== undefined
+  const platform = { item, registerUpdate }
+  const history = (
+    <Button action={() => onOpenHistory(item)} buttonStyle="plain">
+      <AppCardHistoryLabel />
+    </Button>
+  )
 
   const card = (
     <AppCardLayout
       name={item.name}
-      artwork={<CachedAppArtwork iconUrl={item.icon} size={80} cornerRadius={17} />}
+      artwork={commerce ? <PurchasedCommerceArtwork {...platform} />
+        : <CachedAppArtwork iconUrl={item.icon} size={80} cornerRadius={17} />}
       accentBackground={<AppCardGlass accent={background} />}
       outline={appCardGlassOutline}
       placeholder={!hasCardData}
       headerAccessory={displayDate ? (
-        <Text {...fontCaption} foregroundStyle={freePriceTint}>{displayDate}</Text>
+        <Text {...fontCaption} foregroundStyle={freePriceTint} lineLimit={1} minScaleFactor={0.8}>{displayDate}</Text>
       ) : undefined}
-      history={
-        <Button action={() => onOpenHistory(item)} buttonStyle="plain">
-          <AppCardHistoryLabel />
-        </Button>
-      }
+      history={commerce ? <PurchasedCommerceAction {...platform} slot="history" action={history} /> : history}
       details={
         <>
           <HStack spacing={4}>
@@ -104,9 +109,12 @@ export default function PurchasedAppCard({
           </HStack>
         </>
       }
-      download={button!}
+      download={commerce ? <PurchasedCommerceAction {...platform} slot="download" action={button} /> : button}
     />
   )
+  if (commerce) return <PurchasedCommerceSwipe {...platform} account={account} downloadAction={downloadAction}>
+    {card}
+  </PurchasedCommerceSwipe>
   return <PurchasedAppSwipe id={item.id} account={account} downloadAction={downloadAction}>
     {card}
   </PurchasedAppSwipe>

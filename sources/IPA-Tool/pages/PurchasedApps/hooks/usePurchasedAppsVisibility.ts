@@ -11,7 +11,7 @@ const PRELOAD_PADDING = 10;
 
 type VisibilityScope = {
   country: string;
-  requests: Map<string, AbortController>;
+  requests: Map<PurchasedAppItem, AbortController>;
   debounce?: ReturnType<typeof setTimeout>;
 };
 
@@ -26,7 +26,7 @@ const expandVisibleIndexes = (indexes: number[], itemCount: number) => {
   return expanded;
 };
 
-const cardFields = (data: PurchasedAppCardFields) => {
+const cardFields = (data: Partial<PurchasedAppCardFields>) => {
   const fields: Partial<PurchasedAppCardFields> = {};
   const keys: (keyof PurchasedAppCardFields)[] = [
     "name",
@@ -73,25 +73,29 @@ export const usePurchasedAppsVisibility = (
       scope.debounce = undefined;
       if (current.current.scope !== scope || current.current.items !== items) return;
       const visible = Array.from(expandVisibleIndexes(indexes, items.length), index => items[index]);
-      const activeIds = new Set(visible.map(item => item.id));
-      scope.requests.forEach((controller, appId) => {
-        if (activeIds.has(appId)) return;
+      const activeItems = new Set(visible);
+      scope.requests.forEach((controller, item) => {
+        if (activeItems.has(item)) return;
         controller.abort();
-        scope.requests.delete(appId);
+        scope.requests.delete(item);
       });
 
       for (const item of visible) {
-        if (item.icon !== undefined || scope.requests.has(item.id)) continue;
+        const commerce = item.commerceYear !== undefined;
+        const needsLookup = commerce ? item.lookupKind === undefined : item.icon === undefined;
+        if (!needsLookup || scope.requests.has(item)) continue;
         const controller = new AbortController();
-        scope.requests.set(item.id, controller);
-        apiGetLookupApp(item.id, scope.country, controller.signal)
+        scope.requests.set(item, controller);
+        apiGetLookupApp(item.id, scope.country, controller.signal, commerce)
           .then(data => {
             if (controller.signal.aborted || current.current.scope !== scope) return;
-            current.current.updateItem(item.id, cardFields(data));
+            const fields = cardFields(data);
+            if (commerce && data.lookupKind !== undefined) fields.lookupKind = data.lookupKind;
+            current.current.updateItem(item, fields);
           })
           .catch(() => {})
           .finally(() => {
-            if (scope.requests.get(item.id) === controller) scope.requests.delete(item.id);
+            if (scope.requests.get(item) === controller) scope.requests.delete(item);
           });
       }
     }, VISIBILITY_DEBOUNCE_MS);

@@ -13,10 +13,13 @@ import {
 } from "../../../constants/Platform";
 import { getMac, request } from "../runtime";
 import { AppConfig } from "../../../constants/AppConfig";
-import { generateKBSync } from "../../../web-sap-signer";
+import { generateKBSync, SapSignerSession } from "../../../web-sap-signer";
 import { plist } from "../../../utils/plist";
 import { AuthService } from "./AuthService";
-import { storeAccountRevision, storefrontCode } from "../runtime/storeAccounts";
+import { storeAccountRevision, storefrontCode, type StoreAccount } from "../runtime/storeAccounts";
+import { createCommercePageReader } from "../runtime/commercePurchasePage";
+import { queryDaapPurchaseHistory, replayDaapPurchaseHistory } from "../runtime/daapPurchaseHistory";
+import { getPurchaseHistoryRequest, setPurchaseHistoryRequest } from "../runtime/purchaseHistoryRequestCache";
 import { formatAppInfo } from "../runtime/appInfoFormatter";
 import { APPLE_COMMON_HEADERS } from "../runtime/appleHeaders";
 import { getDownloadAmdHeaders } from "../runtime/storeAmd";
@@ -28,6 +31,7 @@ import {
 } from "../runtime/errors";
 import { VersionCacheRepository } from "../runtime/VersionCacheRepository";
 import { TvVersionCacheRepository } from "../runtime/TvVersionCacheRepository";
+import { captureCacheWrite } from "../../../utils/cacheWriteScope";
 import type {
   AppleAppInfoResponse,
   AppleAppInfoResponseWithData,
@@ -130,6 +134,7 @@ export const formatLookupApp = (
     name: app.trackName ?? app.trackCensoredName ?? "",
     description: app.description ?? "",
     icon,
+    lookupKind: app.kind === "software" || app.kind === "mac-software" ? app.kind : "unknown",
     category: app.genres?.join(" • ") ?? app.primaryGenreName ?? "",
     version: app.version ?? "",
     size: Number(app.fileSizeBytes) || 0,
@@ -367,6 +372,7 @@ export class StoreService {
     getAppInfo: () => Promise<AppInfo>;
     store: Store;
   }) {
+    const cacheWrite = captureCacheWrite("versions");
     const cache = getVersionCacheRepository(store.platform);
     const { cacheDate, versions: cached } = await cache.read(salableAdamId);
     if (cached.length && cacheDate === getCacheDate()) return cached;
@@ -381,7 +387,7 @@ export class StoreService {
         ? mergeVersionList(officialVersions, thirdPartyVersions)
         : thirdPartyVersions;
 
-    await cache.set(salableAdamId, versions);
+    await cacheWrite.write(() => cache.set(salableAdamId, versions));
     return versions;
   }
 
@@ -405,7 +411,40 @@ export class StoreService {
     }
   }
 
-  /** 向 Apple 提交免费应用购买请求。 */
+  /** 用当前保存的 CK 查 DAAP；按设备和账号复用请求，重放失败直接抛出。 */
+  static async queryPurchasedApps(account: StoreAccount, signal?: AbortController["signal"]) {
+    const guid = getMac();
+    if (!guid.trim()) throw new TypeError(tr("guid 不能为空"));
+    const useCache = AppConfig.experimental.sapSignCache;
+    const useRequestCache = useCache && !!account.Cookie;
+    const cached = useRequestCache ? getPurchaseHistoryRequest(guid, account.account) : null;
+    if (cached) return replayDaapPurchaseHistory(account, guid, cached, signal);
+
+    const signer = SapSignerSession.initialize(guid, { useCache });
+    try {
+      const { apps, items } = await queryDaapPurchaseHistory(account, guid, signer, signal);
+      if (useRequestCache) setPurchaseHistoryRequest(guid, account.account, items);
+      return apps;
+    } finally {
+      await signer.close();
+    }
+  }
+
+  /** 用本轮刷新的会话读指定年份和页码；每个读器独立保留重定向与 Cookie。 */
+  static createCommercePurchaseReader(
+    account: StoreAccount,
+    cookie: string,
+    signal: AbortController["signal"],
+    revision: number,
+  ) {
+    return createCommercePageReader(cookie, {
+      "X-Apple-Store-Front": account.storefrontId,
+      "X-Dsid": account.dsPersonId ?? "",
+      ...(account.passwordToken ? { "X-Token": account.passwordToken } : {}),
+    }, signal, () => AuthService.assertActiveAccount(account.account, revision));
+  }
+
+  /** 向 Apple 提交免费应用购买请求；STDQ 与 GAME 共用本次取得的 CK。 */
   static async purchaseApp(
     salableAdamId: number | string,
     signal?: AbortController["signal"],
@@ -414,45 +453,47 @@ export class StoreService {
   ): Promise<number | string> {
     signal?.throwIfAborted();
     AuthService.assertActiveAccount(account, revision);
-    const { dsPersonId, passwordToken, storefrontId, Cookie } =
-      await AuthService.refreshCookie(account);
-    AuthService.assertActiveAccount(account, revision);
-    signal?.throwIfAborted();
-    const body = String(
-      plist.build({
-        appExtVrsId: "0",
-        buyWithoutAuthorization: "true",
-        guid: getMac(),
-        hasAskedToFulfillPreorder: "true",
-        hasDoneAgeCheck: "true",
-        price: "0",
-        pricingParameters: "STDQ",
-        productType: "C",
-        salableAdamId,
-      })
-    );
-    const response = await request(
-      "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/buyProduct",
-      {
-        method: "POST",
-        body,
-        signal,
-        headers: {
-          ...APPLE_COMMON_HEADERS,
-          Cookie: String(Cookie ?? ""),
-          "X-Token": String(passwordToken ?? ""),
-          "X-Dsid": String(dsPersonId ?? ""),
-          "iCloud-DSID": String(dsPersonId ?? ""),
-          "X-Apple-Store-Front": storefrontCode(storefrontId),
+    const current = await AuthService.refreshCookie(account, signal);
+    const cookie = current.Cookie;
+    if (!cookie) throw new PurchaseError(tr("商店会话不可用，请重新登录"));
+    const guid = getMac();
+    const submit = async (pricingParameters: "STDQ" | "GAME") => {
+      signal?.throwIfAborted();
+      AuthService.assertActiveAccount(current.account, revision);
+      const response = await request(
+        "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/buyProduct",
+        {
+          method: "POST",
+          body: String(plist.build({
+            appExtVrsId: "0",
+            buyWithoutAuthorization: "true",
+            guid,
+            hasAskedToFulfillPreorder: "true",
+            hasDoneAgeCheck: "true",
+            price: "0",
+            pricingParameters,
+            productType: "C",
+            salableAdamId,
+          })),
+          signal,
+          headers: {
+            ...APPLE_COMMON_HEADERS,
+            Cookie: cookie,
+            "X-Token": String(current.passwordToken ?? ""),
+            "X-Dsid": String(current.dsPersonId ?? ""),
+            "iCloud-DSID": String(current.dsPersonId ?? ""),
+            "X-Apple-Store-Front": storefrontCode(current.storefrontId),
+          },
         },
-      }
-    );
-    const purchaseResult = plist.parse(
-      await response.text()
-    ) as ApplePurchaseResponse | null;
+      );
+      return plist.parse(await response.text()) as ApplePurchaseResponse | null;
+    };
+    const first = await submit("STDQ");
+    const purchaseResult = first?.failureType === APPLE_FAILURE_CODES.DOWNLOAD_TEMPORARILY_UNAVAILABLE
+      ? await submit("GAME") : first;
     const { failureType, jingleDocType, customerMessage, status = 0 } = purchaseResult ?? {};
-    const errorMessage = getAppleFailureMessage(failureType);
 
+    const errorMessage = getAppleFailureMessage(failureType);
     if (errorMessage) throw new PurchaseError(errorMessage);
     if (jingleDocType === "purchaseSuccess" && status === 0) return salableAdamId;
 

@@ -236,6 +236,7 @@ async function* streamRecords(source: AsyncIterable<Data>, size: number, prelude
   let written = 0
   let frameBytes = 0
   const appendNative = (data: Data) => {
+    if (!data.size) return []
     const bytes = data.toUint8Array()
     if (!bytes || bytes.length !== data.size) throw invalidZip()
     return append(bytes)
@@ -274,7 +275,7 @@ async function* streamRecords(source: AsyncIterable<Data>, size: number, prelude
       if (index === firstPayload) {
         for (const record of prelude) {
           yield* append(record.header)
-          if (record.content.size) yield* appendNative(record.content)
+          yield* appendNative(record.content)
         }
         for (let previous = 0; previous < index; previous++) yield* append(records[previous].header)
       }

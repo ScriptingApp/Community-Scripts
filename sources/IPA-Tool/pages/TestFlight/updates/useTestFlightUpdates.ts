@@ -119,12 +119,13 @@ export const useTestFlightUpdateChecks = () => {
     let reading = false
     let needsLocalCheck = false
     let needsServerCheck = false
-    let deviceRevision = 0
     let expiryTimer: ReturnType<typeof setTimeout> | undefined
     const clearInstalledState = () => {
+      targets = []
       if (expiryTimer !== undefined) clearTimeout(expiryTimer)
       expiryTimer = undefined
-      publishData({ installed: undefined, updates: [] })
+      const { installed, updates } = getData()
+      if (installed !== undefined || updates.length) publishData({ installed: undefined, updates: [] })
     }
     const isCurrent = () => !signal.aborted && currentScope.current === scope
     const syncExpiry = (updates: TestFlightUpdate[]) => {
@@ -146,14 +147,13 @@ export const useTestFlightUpdateChecks = () => {
         return
       }
       reading = true
-      const revision = deviceRevision
-      const isCurrentDevice = () => isCurrent() && deviceRevision === revision
+      const manualRefresh = checkServer && useUpdateStore.getState().refreshing
       let scannedInstalled = false
       const load = async () => {
-        const updates = await checkInstalledTestFlightUpdates(accounts, signal, checkServer ? undefined : targets, scanned => {
-          if (!isCurrentDevice()) return
-          scannedInstalled = scanned !== undefined
-          if (needsLocalCheck || scanned === undefined) return
+        const result = await checkInstalledTestFlightUpdates(accounts, signal, checkServer ? undefined : targets, scanned => {
+          if (!isCurrent()) return
+          if (scanned === undefined && manualRefresh) clearInstalledState()
+          if (scanned === undefined || needsLocalCheck) return
           const previous = getData()
           const installed = previous.installed ? reuseByBundle(previous.installed, scanned, app => app.bundleId) : scanned
           if (installed === previous.installed) return
@@ -165,7 +165,9 @@ export const useTestFlightUpdateChecks = () => {
           })
           publishData(updates.length === previous.updates.length ? { installed } : { installed, updates })
         })
-        if (!updates || !isCurrentDevice()) return
+        if (!result?.isCurrent() || !isCurrent()) return
+        const { updates } = result
+        scannedInstalled = true
         if (checkServer) targets = updateTargets(updates)
         if (!needsLocalCheck) syncExpiry(updates)
       }
@@ -192,18 +194,16 @@ export const useTestFlightUpdateChecks = () => {
     })
     const checkServer = () => read(true)
     requestServerCheck.current = checkServer
-    checkServer()
     const unsubscribe = onTestFlightInstallationComplete(() => {
       if (reading) needsLocalCheck = true
       checkServer()
     })
-    const unsubscribeDevice = onTestFlightDeviceChanged(() => {
-      deviceRevision++
-      targets = []
+    const unsubscribeDevice = onTestFlightDeviceChanged(change => {
       clearInstalledState()
-      checkServer()
+      if (change === "pairing") checkServer()
     })
     AppEvents.scenePhase.addListener(onScenePhase)
+    checkServer()
     return () => {
       requestServerCheck.current = undefined
       controller.abort()

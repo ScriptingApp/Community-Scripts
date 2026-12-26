@@ -18,7 +18,7 @@ const detailStyle = { font: "footnote", foregroundStyle: "secondaryLabel", lineL
 
 export default function DownloadRow({ item, labels, insets, onInstall, onDelete, onDecrypt, onExport, shouldRefreshProgress }: {
   item: MergedItem;
-  labels: { delete: string; decrypt: string; exportIPA: string };
+  labels: { delete: string; decrypt: string; exportIPA: string; systemPaused: string };
   insets?: CommonViewProps["listRowInsets"];
   onInstall: (item: MergedItem) => void;
   onDelete: (items: MergedItem[]) => Promise<void>;
@@ -32,10 +32,12 @@ export default function DownloadRow({ item, labels, insets, onInstall, onDelete,
     const version = item.displayVersion && `v${item.displayVersion}${item.buildNumber ? ` (${item.buildNumber})` : ""}`;
     const devices = item.tf && !item.tfEnvironment?.includes("default") ? item.tfEnvironment : undefined;
     const size = isCompleted ? formatSize(item.size || getProgress(item.taskKey).total) : "";
+    const accent = colors.length ? <AppIconAccentBackground colors={colors} showsOutline={false} /> : undefined;
     return (
       <VStack
         {...passiveGlassCardStyleProps}
         frame={cardFrame}
+        background={isCompleted ? accent : undefined}
         tag={item.id}
         listRowInsets={insets}
         listRowBackground={<></>}
@@ -52,7 +54,7 @@ export default function DownloadRow({ item, labels, insets, onInstall, onDelete,
           ] : []),
         ] }}
       >
-        <HStack padding={true} spacing={12} background={colors.length ? <AppIconAccentBackground colors={colors} /> : undefined}>
+        <HStack padding={true} spacing={12} background={isCompleted ? undefined : accent}>
           <AppIcon icon={item.icon} tf={item.tf} />
           <VStack alignment="leading" spacing={4} frame={{ maxWidth: "infinity", alignment: "leading" }}>
             <HStack spacing={4}>
@@ -62,6 +64,7 @@ export default function DownloadRow({ item, labels, insets, onInstall, onDelete,
             </HStack>
             {!isCompleted ? (
               <DownloadProgress id={item.taskKey} status={item.status} installMode={item.installMode}
+                systemPauseLabel={labels.systemPaused}
                 errorMessage={item.errorMessage} dominantColors={colors} shouldRefreshProgress={shouldRefreshProgress} />
             ) : devices?.length ? (
               <HStack spacing={6}>
@@ -71,7 +74,7 @@ export default function DownloadRow({ item, labels, insets, onInstall, onDelete,
             ) : <Text {...detailStyle}>{`${tr("安装包")} ${size}`}</Text>}
             {item.accountEmail ? <Text {...detailStyle}>{tr("账号")}{item.accountEmail}</Text> : null}
           </VStack>
-          <PlayPauseButton item={item} dominantColors={colors} onInstall={onInstall} />
+          <PlayPauseButton item={item} dominantColors={colors} onInstall={onInstall} systemPauseLabel={labels.systemPaused} />
         </HStack>
       </VStack>
     );

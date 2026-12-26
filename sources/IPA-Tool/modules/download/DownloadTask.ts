@@ -64,7 +64,9 @@ export class DownloadTask {
   #output?: DownloadOutput;
   #execution?: DownloadExecution;
   #holdingSlot = false;
-  #resume?: () => void;
+  #locallyPaused = false;
+  #externallyPaused = false;
+  #resumeWaiters = new Set<() => void>();
   #prepare?: () => Promise<void>;
   #removal?: Promise<void>;
   /** Set synchronously when authorization renames this task's final IPA. */
@@ -88,30 +90,60 @@ export class DownloadTask {
     this.notifications.publish({ kind: "status", status });
   }
 
+  private syncTransferStatus = () => {
+    const hasProgress = this.downloadedSize > 0;
+    const status = this.#locallyPaused ? "paused" : hasProgress
+      ? this.#externallyPaused ? "systemPaused" : "downloading"
+      : "fetching";
+    if (status !== this.status) this.updateStatus(status);
+  };
+
+  private resumeExecution = () => {
+    if (!this.#locallyPaused) return this;
+    this.#locallyPaused = false;
+    this.syncTransferStatus();
+    this.wakeResumeWaiters();
+    return this;
+  };
+
+  private wakeResumeWaiters = () => {
+    for (const resume of this.#resumeWaiters) resume();
+    this.#resumeWaiters.clear();
+  };
+
   private async runExecution(execution: DownloadExecution, signal: AbortSignal, assertActive: () => void) {
     this.downloadedSize = 0;
+    this.#locallyPaused = false;
+    this.#externallyPaused = false;
     const outcome = await execution({
       signal,
+      isLocallyPaused: () => this.#locallyPaused,
       waitForResume: async connectionSignal => {
         assertActive();
         connectionSignal.throwIfAborted();
-        while (this.status === "paused") {
+        while (this.#locallyPaused) {
           const resume = Promise.withResolvers<void>();
-          this.#resume = resume.resolve;
-          const abortPause = () => resume.resolve();
-          connectionSignal.addEventListener("abort", abortPause);
+          const wake = () => resume.resolve();
+          this.#resumeWaiters.add(wake);
+          connectionSignal.addEventListener("abort", wake);
           try {
             await resume.promise;
           } finally {
-            connectionSignal.removeEventListener("abort", abortPause);
-            this.#resume = undefined;
+            connectionSignal.removeEventListener("abort", wake);
+            this.#resumeWaiters.delete(wake);
           }
           assertActive();
           connectionSignal.throwIfAborted();
         }
       },
+      setExternalPause: paused => {
+        if (signal.aborted || this.status === "installing") return;
+        this.#externallyPaused = paused;
+        this.syncTransferStatus();
+      },
       pauseOnError: error => {
         assertActive();
+        this.#locallyPaused = true;
         this.status = "paused";
         this.notifications.publish({ kind: "paused", status: "paused", error });
       },
@@ -119,7 +151,7 @@ export class DownloadTask {
         assertActive();
         this.downloadedSize = progress.downloaded;
         this.notifications.progress(progress);
-        if (progress.downloaded > 0 && this.status === "fetching") this.updateStatus("downloading");
+        if (progress.downloaded > 0 && this.status === "fetching") this.syncTransferStatus();
       },
       commit: () => {
         assertActive();
@@ -161,11 +193,8 @@ export class DownloadTask {
   start(isRun = true): this {
     if (!isRun || ((this.#output || this.#execution) && this.#removal)) return this;
 
-    if (this.status === "paused" && this.#execution) {
-      this.updateStatus(this.downloadedSize > 0 ? "downloading" : "fetching");
-      this.#resume?.();
-      return this;
-    }
+    if (this.status === "systemPaused") return this;
+    if (this.status === "paused" && this.#execution) return this.resumeExecution();
 
     if (this.status === "downloading" || (this.#execution && this.status === "fetching")) {
       this.cancel();
@@ -274,7 +303,8 @@ export class DownloadTask {
       })
       .finally(async () => {
         await writer?.abort().catch(error => console.log(tr("清理下载写入器失败："), String(error)));
-        this.#resume?.();
+        this.#locallyPaused = false;
+        this.wakeResumeWaiters();
         this.#holdingSlot = false;
         const status = this.status;
         if (failure && status !== "completed" && status !== "deleted") {
@@ -309,7 +339,11 @@ export class DownloadTask {
    * 取消下载任务
    */
   cancel(): void {
-    if (this.#execution && this.status === "downloading") return this.updateStatus("paused");
+    if (this.#execution && this.status === "downloading") {
+      this.#locallyPaused = true;
+      this.updateStatus("paused");
+      return;
+    }
     // Rename is the completion commit point; a normal pause cannot undo publication.
     // remove() intentionally remains able to abort and clean an already published output.
     if (this.#output && this.publishedOutput) return;
@@ -326,7 +360,7 @@ export class DownloadTask {
     if (this.status === "deleted" || this.#removal) return this.#removal ?? Promise.resolve();
     this.status = "deleted";
     this.#controller.abort("deleted");
-    this.#resume?.();
+    this.wakeResumeWaiters();
     const release = async () => {
       if (options.keepFile || this.#execution) return;
       const filePath = await this.#appFilePath();

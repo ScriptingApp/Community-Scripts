@@ -7,6 +7,7 @@ import { StoreService } from "../appleStore"
 import { formatAppIconUrl } from "../appleStore/runtime/artwork"
 import { apiGetAppInfo, apiGetPlatformApp, formatAppInfoCard } from "./appInfo"
 import { tr } from "../../localization"
+import { captureCacheWrite } from "../../utils/cacheWriteScope"
 
 export type SearchQuery =
   | { type: "keyword"; term: string }
@@ -21,11 +22,12 @@ type SearchOptions = {
 }
 
 /** 后台逐条保存当前 iOS 卡片结果，不阻塞搜索结果展示。 */
-const cacheSearchResults = (results: AppSearchSuccess[], store: Store) => {
+const cacheSearchResults = (results: AppSearchSuccess[], store: Store, cacheWrite: ReturnType<typeof captureCacheWrite>) => {
   if (store.platform !== PLATFORM.IOS) return results
 
-  Promise.try(async () => {
+  void cacheWrite.write(async () => {
     for (const result of results) {
+      if (!cacheWrite.isCurrent()) return
       await putAppCardCache(result, store.country)
     }
   }).catch(() => {})
@@ -153,6 +155,7 @@ const raceAppIdSearch = async (appId: string, { store, signal }: SearchOptions) 
 /** 按关键字、App ID 或 App ID 加版本 ID 执行搜索。 */
 export const apiSearch = async (query: SearchQuery, options: SearchOptions) => {
   const { store, signal } = options
+  const cacheWrite = captureCacheWrite("appCards")
 
   try {
     signal.throwIfAborted()
@@ -164,7 +167,7 @@ export const apiSearch = async (query: SearchQuery, options: SearchOptions) => {
       case "keyword": {
         const results = await searchKeyword(query, options)
         signal.throwIfAborted()
-        return cacheSearchResults(results, store)
+        return cacheSearchResults(results, store, cacheWrite)
       }
 
       case "appId + versionId":
@@ -177,7 +180,7 @@ export const apiSearch = async (query: SearchQuery, options: SearchOptions) => {
       case "appId": {
         const results = await raceAppIdSearch(query.appId, options)
         signal.throwIfAborted()
-        return cacheSearchResults(results, store)
+        return cacheSearchResults(results, store, cacheWrite)
       }
     }
   } catch (error) {

@@ -1,8 +1,8 @@
 export { preparePackageInstallation, type LocalInstallPackage, type PackageInstallation, type RSDInstallCleanupError,
   type RSDInstallProgress } from "./api/packageInstall"
 export {
-  exportRsdPairing, importRsdPairing, isRsdPaired, onRsdPairingChanged, pairingFileLimit, pairRsdDevice, removeRsdPairing,
-  type PairingProgress, type PairingStage,
+  exportRsdPairing, getRsdPairingState, importRsdPairing, isRsdPaired, onRsdConnectionChanged, onRsdPairingChanged,
+  pairingFileLimit, pairRsdDevice, removeRsdPairing, type PairingKind, type PairingProgress, type PairingStage,
 } from "./api/pairing"
 /** 脚本退出时关闭 RSD，等待正在清理的配对操作释放资源。 */
 export { closeRsd } from "./session/device"

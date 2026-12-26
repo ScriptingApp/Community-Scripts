@@ -1,22 +1,22 @@
 import { useCallback, useRef } from "scripting"
 import type {
   PurchasedAppItem,
+  PurchasedAppPatch,
   RegisterPurchasedAppUpdate,
   UpdatePurchasedApp,
 } from "../model/types"
 
-type PurchasedAppUpdateListeners = Map<string, Set<() => void>>
+type PurchasedAppUpdateListeners = Map<string, Set<(change: PurchasedAppPatch) => void>>
 
 /** 原地补充唯一源数据，并只通知对应 App 的卡片重新渲染。 */
-export const usePurchasedAppUpdates = (items: PurchasedAppItem[], onUpdated: () => void) => {
+export const usePurchasedAppUpdates = (items: PurchasedAppItem[], onUpdated: (item: PurchasedAppItem) => void) => {
   const itemsRef = useRef(items)
   const listenersRef = useRef<PurchasedAppUpdateListeners>(new Map())
   itemsRef.current = items
 
-  const updateItem = useCallback<UpdatePurchasedApp>((appId, patch) => {
-    const item = itemsRef.current.find(value => value.id === appId)
-    const listeners = listenersRef.current.get(appId)
-    if (!item) return
+  const updateItem = useCallback<UpdatePurchasedApp>((item, patch) => {
+    if (!itemsRef.current.includes(item)) return
+    const listeners = listenersRef.current.get(item.id)
 
     const fieldsToFill = Object.fromEntries(
       Object.entries(patch).filter(([key, value]) => {
@@ -27,12 +27,12 @@ export const usePurchasedAppUpdates = (items: PurchasedAppItem[], onUpdated: () 
           current === ""
         ) && value !== undefined && value !== ""
       }),
-    ) as Partial<PurchasedAppItem>
+    ) as PurchasedAppPatch
 
     if (!Object.keys(fieldsToFill).length) return
     Object.assign(item, fieldsToFill)
-    listeners?.forEach(listener => listener())
-    onUpdated()
+    listeners?.forEach(listener => listener(fieldsToFill))
+    onUpdated(item)
   }, [onUpdated])
 
   const registerUpdate = useCallback<RegisterPurchasedAppUpdate>(

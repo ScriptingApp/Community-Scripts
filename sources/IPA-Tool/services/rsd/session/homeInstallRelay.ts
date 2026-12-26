@@ -24,7 +24,7 @@ export const createHomeInstallRelay = (connect: (signal: AbortSignal) => Promise
     return { controls, opened, close, get closing() { return closing } }
   }
   let active: ReturnType<typeof start> | undefined
-  return async (bundleId: string, signal: AbortSignal) => {
+  return async (bundleId: string, signal: AbortSignal, onPauseChanged?: (paused: boolean) => void) => {
     while (active?.closing) {
       const previous = active
       await previous.closing
@@ -32,7 +32,7 @@ export const createHomeInstallRelay = (connect: (signal: AbortSignal) => Promise
     }
     signal.throwIfAborted()
     const relay = active ??= start()
-    const control = createHomeInstallControl(bundleId)
+    const control = createHomeInstallControl(bundleId, onPauseChanged)
     relay.controls.add(control)
     const close = async () => {
       control.fail(signal.reason ?? new Error("IC_HOME_CONTROL_LOST"))
@@ -46,7 +46,7 @@ export const createHomeInstallRelay = (connect: (signal: AbortSignal) => Promise
     try {
       await relay.opened
       signal.throwIfAborted()
-      return { signal: control.signal, waitForResume: control.waitForResume, close }
+      return { signal: control.signal, waitForResume: control.waitForResume, isPaused: control.isPaused, close }
     } catch (error) {
       await close()
       throw error

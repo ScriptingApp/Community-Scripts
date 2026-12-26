@@ -12,7 +12,6 @@ interface ConfigSectionProps {
   title: string
   children: JSX.Element | JSX.Element[]
   footer?: JSX.Element
-  glassInteractive?: boolean
 }
 
 // 组件内部样式配置
@@ -22,8 +21,6 @@ const sectionHeaderStyle = {
   padding: { leading: 1 },
 }
 
-const sectionGlass = UIGlass.clear().interactive(true)
-const sectionPassiveGlass = UIGlass.clear().interactive(false)
 const sectionGlassShape = {
   type: "rect" as const,
   cornerRadius: 20,
@@ -32,9 +29,10 @@ const sectionGlassShape = {
 
 const sectionGlassProps = {
   frame: { maxWidth: "infinity" as const, alignment: "leading" as const },
+  glassEffect: { glass: UIGlass.clear().interactive(false), shape: sectionGlassShape },
   overlay: (
     <RoundedRectangle
-      cornerRadius={20}
+      cornerRadius={sectionGlassShape.cornerRadius}
       stroke={{
         shapeStyle: {
           light: "rgba(0,0,0,0.16)",
@@ -42,6 +40,8 @@ const sectionGlassProps = {
         },
         strokeStyle: { lineWidth: 0.35 },
       }}
+      allowsHitTesting={false}
+      accessibilityHidden
     />
   ),
   shadow: {
@@ -55,7 +55,7 @@ const sectionGlassProps = {
  * 配置区域组件
  * 封装 Section，统一配置区域的样式
  */
-export const ConfigSection = ({ title, children, footer, glassInteractive = true }: ConfigSectionProps) => {
+export const ConfigSection = ({ title, children, footer }: ConfigSectionProps) => {
   return (
     <Section
       listRowBackground={<Rectangle fill="clear" />}
@@ -64,10 +64,7 @@ export const ConfigSection = ({ title, children, footer, glassInteractive = true
       <VStack alignment="leading" spacing={16}>
         <AnimText {...sectionHeaderStyle} accessibilityAddTraits="isHeader">{title}</AnimText>
         <VStack alignment="leading" spacing={8}>
-          <ZStack {...sectionGlassProps} glassEffect={{
-            glass: glassInteractive ? sectionGlass : sectionPassiveGlass,
-            shape: sectionGlassShape,
-          }}>
+          <ZStack {...sectionGlassProps}>
             <VStack padding={10} spacing={0} frame={{ maxWidth: "infinity" }}>
               {children}
             </VStack>

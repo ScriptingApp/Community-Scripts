@@ -7,4 +7,4 @@ export {
   apiSwitchAuthSession,
   apiDeleteAuthSession,
 } from "./auth"
-export { queryPurchaseHistory } from "./purchaseHistory"
+export { queryPurchaseHistory, syncCommercePurchaseHistory } from "./purchaseHistory"

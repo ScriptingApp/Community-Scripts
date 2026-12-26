@@ -2,13 +2,14 @@ import { tr } from "../../../localization"
 export const APPLE_FAILURE_CODES = {
   CK_EXPIRED: "2034",
   CK_EMPTY_OR_EXPIRED: "2042",
+  DOWNLOAD_TEMPORARILY_UNAVAILABLE: "2059",
   LICENSE_NOT_FOUND: "9610",
 } as const
 
 const APPLE_FAILURE_MESSAGES = {
   "5002": "发生未知错误",
   "2040": "已购买过，已下架",
-  "2059": "未购买过，已下架，地区未上架",
+  [APPLE_FAILURE_CODES.DOWNLOAD_TEMPORARILY_UNAVAILABLE]: "该应用暂时无法下载。",
   "1010": "该地区未上架",
   "2034": "CK 失效，已过期",
   "2042": "CK 失效，已过期或为空",

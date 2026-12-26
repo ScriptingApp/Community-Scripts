@@ -27,6 +27,6 @@ export const apiLogin = async (params: LoginParams) => {
 export const apiSwitchAuthSession = (account: string | null) => AuthService.switchSession(account)
 export const apiDeleteAuthSession = async (account: string) => {
   await AuthService.removeSession(account, () => TestFlightService.deleteAccount(account))
-  removePurchasedAppsSnapshots(account)
   notifyTestFlightAccountsChanged()
+  await removePurchasedAppsSnapshots(account)
 }

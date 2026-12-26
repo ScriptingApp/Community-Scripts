@@ -9,16 +9,18 @@ import stat
 from time import monotonic
 
 from .archive import inspect_archive
-from .client import AfcClient, STAGING, WRITE_HEADER
+from .client import STAGING, WRITE_HEADER
 
 
 UPLOAD_ERRORS = (OSError, EOFError, RuntimeError, ValueError, plistlib.InvalidFileException, ExceptionGroup)
 WRITERS = 4
 BLOCK_SIZE = 4 * 1024 * 1024 - WRITE_HEADER
 COMPACT_BLOCK_SIZE = 256 * 1024 - WRITE_HEADER
+LARGE_UPLOAD_BLOCK_SIZE = 2 * 1024 * 1024 - WRITE_HEADER
 ALTERNATE_CONNECT_SECONDS = 2
-START_UPLOAD = b"\x01"
-START_TF_UPLOAD = b"\x04"
+START_UPLOAD = 0x01
+START_TF_UPLOAD = 0x04
+COMPACT_UPLOAD_FLAG = 0x80
 
 
 def error_code(error):
@@ -66,7 +68,7 @@ def file_stamp(info):
 
 async def open_clients(connect, count, cleanup):
     async def open_client():
-        client = await AfcClient.connect(connect)
+        client = await connect()
         cleanup.push_async_callback(client.close)
         return client
 
@@ -97,7 +99,8 @@ def archive_reader(chunks):
 
 
 class AfcUpload:
-    def __init__(self, connect, source, filename, connect_alternate=None, inspect_zip=False, *, compact=False):
+    def __init__(self, connect, source, filename, connect_alternate=None, inspect_zip=False, *, compact=False,
+                 large_block_threshold=None):
         self.connect = connect
         self.connect_alternate = connect_alternate
         self.source = source
@@ -105,12 +108,19 @@ class AfcUpload:
         self.staged = False
         self.inspect_zip = inspect_zip
         self.compact = compact
-        self.block_size = COMPACT_BLOCK_SIZE if compact else BLOCK_SIZE
+        self.large_block_threshold = large_block_threshold
 
-    async def write_range(self, source, client, handle, begin, end, progress):
+    def block_size_for(self, total):
+        if self.compact:
+            return COMPACT_BLOCK_SIZE
+        if self.large_block_threshold is not None and total >= self.large_block_threshold:
+            return LARGE_UPLOAD_BLOCK_SIZE
+        return BLOCK_SIZE
+
+    async def write_range(self, source, client, handle, begin, end, block_size, progress):
         if begin == end:
             return
-        chunk_size = min(self.block_size, end - begin)
+        chunk_size = min(block_size, end - begin)
         prefetch = not self.compact and end - begin > chunk_size
         pending = None
 
@@ -178,7 +188,7 @@ class AfcUpload:
 
     async def write_archive(self, source, archive, clients, handles, progress):
         count = len(clients)
-        block_size = min(self.block_size, (archive.total + count - 1) // count)
+        block_size = min(self.block_size_for(archive.total), (archive.total + count - 1) // count)
         buffers = [client.write_buffer(handle, block_size) for client, handle in zip(clients, handles, strict=True)]
         pending = [None] * count
         write_seconds = packing_seconds = 0
@@ -260,11 +270,12 @@ class AfcUpload:
     async def write_ranges(self, source, clients, handles, total, progress):
         count = len(clients)
         span, remainder = divmod(total, count)
+        block_size = self.block_size_for(total)
         begin = 0
         async with asyncio.TaskGroup() as group:
             for index, (client, handle) in enumerate(zip(clients, handles, strict=True)):
                 end = begin + span + (index < remainder)
-                group.create_task(self.write_range(source, client, handle, begin, end, progress))
+                group.create_task(self.write_range(source, client, handle, begin, end, block_size, progress))
                 begin = end
 
     async def remove(self, client):
@@ -282,7 +293,7 @@ async def remove_staging(upload, cleanup_client):
         return error_code(error)
 
 
-async def serve_upload(channel, upload, cleanup_client):
+async def serve_upload(channel, upload, cleanup_client, *, transport="rsd"):
     latest = None
     reported = None
     changed = asyncio.Event()
@@ -321,7 +332,7 @@ async def serve_upload(channel, upload, cleanup_client):
         uploaded = command not in done
         if uploaded:
             total, elapsed, metrics = sending.result()
-            fields = {} if metrics is None else {"metrics": metrics}
+            fields = {} if metrics is None else {"metrics": {**metrics, "transport": transport}}
             await channel.event(transferred=total, total=total, elapsed=elapsed, complete=True, **fields)
         request = await command
         if uploaded and request == b"\x03":
@@ -350,21 +361,24 @@ async def serve_upload(channel, upload, cleanup_client):
         await channel.event(removed=True, cleanupError=cleanup_error)
 
 
-async def run_upload(channel, connect, path, documents, temporary, *, connect_alternate=None, compact=False):
+async def run_upload(channel, open_primary, path, documents, temporary, *, get_alternate,
+                     transport="rsd", large_block_threshold=None):
     try:
         local, filename = source_path(path, documents)
         with reserve(temporary, filename):
             async with AsyncExitStack() as cleanup:
-                cleanup_client = await AfcClient.connect(connect)
-                cleanup.push_async_callback(cleanup_client.close)
+                cleanup_client, connect = await cleanup.enter_async_context(open_primary())
                 await channel.event(ready=True)
                 command = await channel.command()
                 if not command:
                     return
-                if command not in (START_UPLOAD, START_TF_UPLOAD):
+                mode = command[0] & ~COMPACT_UPLOAD_FLAG
+                compact = bool(command[0] & COMPACT_UPLOAD_FLAG)
+                if len(command) != 1 or mode not in (START_UPLOAD, START_TF_UPLOAD) or (compact and transport != "rsd"):
                     raise ValueError("AFC_INVALID_UPLOAD_COMMAND")
-                upload = AfcUpload(connect, local, filename, connect_alternate, command == START_TF_UPLOAD, compact=compact)
-                await serve_upload(channel, upload, cleanup_client)
+                upload = AfcUpload(connect, local, filename, get_alternate(), mode == START_TF_UPLOAD,
+                                   compact=compact, large_block_threshold=large_block_threshold)
+                await serve_upload(channel, upload, cleanup_client, transport=transport)
     except (*UPLOAD_ERRORS, KeyError, TypeError) as error:
         with suppress(OSError):
             await channel.event(error=error_code(error))

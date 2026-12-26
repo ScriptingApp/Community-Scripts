@@ -2,12 +2,21 @@ import { AbortController, useCallback, useEffect, useMemo, useRef, useState, typ
 import { getAuthStateSnapshot } from "../../../hooks/useAuth"
 import { getCurrentTab, subscribeToTabs, Tab } from "../../../hooks/useTabs"
 import { displayError } from "../../../localization/feedback"
-import { readPurchasedAppsSnapshot, writePurchasedAppsSnapshot } from "../../../modules/PurchasedAppsCache"
+import { readPurchasedAppsSnapshot, writePurchasedSnapshots, type PurchasedCommerceYears } from "../../../modules/PurchasedAppsCache"
 import { queryPurchaseHistory } from "../../../services/api"
+import { captureCacheWrite, onCacheCleanup } from "../../../utils/cacheWriteScope"
 import { storeIdToCode } from "../../../utils/countries"
+import { createCommerceHistory } from "../data/commerceHistory"
+import { earliestPurchaseYear, mergePurchasedSnapshots, reconcileDaap } from "../data/purchaseSnapshots"
 import type { PurchaseHistoryStatus, PurchasedAppItem } from "../model/types"
+import { hideCommerceProgress, showCommerceProgress } from "./useCommerceProgress"
 
 type Scope = {
+  daap?: PurchasedAppItem[]
+  commerce: ReturnType<typeof createCommerceHistory>
+  commerceYears?: PurchasedCommerceYears
+  commerceRequest?: AbortController
+  progressOwner: symbol
   items?: PurchasedAppItem[]
   error: string
   snapshotRead: boolean
@@ -15,6 +24,11 @@ type Scope = {
   request?: AbortController
   pending?: PurchasedAppItem[]
   scrolling: boolean
+  mounted: boolean
+  cacheWrite: ReturnType<typeof captureCacheWrite>
+  daapWrite: Promise<unknown>
+  dirtyDaap: boolean
+  dirtyCommerce: Set<number>
   saveTimer?: ReturnType<typeof setTimeout>
   refreshListeners: Set<(refreshing: boolean) => void>
 }
@@ -22,35 +36,20 @@ type Scope = {
 const emptyItems: PurchasedAppItem[] = []
 const cacheBatchMs = 250
 
-const matchesHistory = (previous: PurchasedAppItem[], latest: PurchasedAppItem[]) =>
-  previous.length === latest.length && latest.every((item, index) => {
-    const old = previous[index]
-    return item.id === old.id && (!item.version || item.version === old.version)
-  })
-
-const reconcile = (previous: PurchasedAppItem[] | undefined, latest: PurchasedAppItem[]) => {
-  if (!previous) return latest
-
-  const byId = new Map(previous.map(item => [item.id, item]))
-  let changed = previous.length !== latest.length
-  const next = latest.map((item, index) => {
-    const old = byId.get(item.id)
-    changed ||= old !== previous[index]
-    if (!old) return item
-    if (!item.version || old.version === item.version) return old
-    changed = true
-    return { ...old, version: item.version, externalVersionId: undefined }
-  })
-  return changed ? next : previous
-}
-
-/** 后台读取本机快照，网络刷新只在列表停稳时提交。 */
+/** 沿用原刷新时机；只有合并快照能提交到列表。 */
 export const usePurchaseHistory = (account: string, country: string) => {
   const scope = useMemo<Scope>(() => ({
+    commerce: createCommerceHistory(account, country),
+    progressOwner: Symbol(),
     error: "",
     snapshotRead: false,
     loaded: false,
     scrolling: false,
+    mounted: false,
+    cacheWrite: captureCacheWrite("purchased"),
+    daapWrite: Promise.resolve(),
+    dirtyDaap: false,
+    dirtyCommerce: new Set(),
     refreshListeners: new Set(),
   }), [account, country])
   const scopeRef = useRef(scope)
@@ -70,14 +69,26 @@ export const usePurchaseHistory = (account: string, country: string) => {
     if (scope.saveTimer === undefined) return
     clearTimeout(scope.saveTimer)
     scope.saveTimer = undefined
-    if (country && scope.items && isCurrent()) writePurchasedAppsSnapshot(account, country, scope.items)
+    const { daap, cacheWrite, dirtyDaap, dirtyCommerce } = scope
+    scope.dirtyDaap = false
+    scope.dirtyCommerce = new Set()
+    if (!country || !isCurrent()) return
+    if (daap && dirtyDaap) {
+      scope.daapWrite = scope.daapWrite.then(() =>
+        cacheWrite.write(() => writePurchasedSnapshots(account, country, { daap }, isCurrent)))
+        .catch(() => undefined)
+    }
+    if (dirtyCommerce.size) void scope.commerce.saveDetails(dirtyCommerce, { cacheWrite, isCurrent }).catch(() => undefined)
   }, [scope, account, country, isCurrent])
 
-  const scheduleCacheWrite = useCallback(() => {
+  const scheduleCacheWrite = useCallback((item?: PurchasedAppItem) => {
+    if (item?.commerceYear !== undefined) scope.dirtyCommerce.add(item.commerceYear)
+    else scope.dirtyDaap = true
     scope.saveTimer ??= setTimeout(flushCache, cacheBatchMs)
   }, [scope, flushCache])
 
-  const showItems = useCallback((items: PurchasedAppItem[]) => {
+  const commitList = useCallback((items?: PurchasedAppItem[]) => {
+    if (scope.items === items && !scope.error) return
     scope.items = items
     scope.error = ""
     publish()
@@ -85,15 +96,58 @@ export const usePurchaseHistory = (account: string, country: string) => {
 
   const applyPending = useCallback(() => {
     const pending = scope.pending
-    if (scope.scrolling || !pending || !isCurrent() || getCurrentTab() !== Tab.Purchased) return
+    if (!pending || scope.scrolling || !isCurrent() || getCurrentTab() !== Tab.Purchased ||
+      !scope.cacheWrite.isCurrent()) return
     scope.pending = undefined
+    commitList(pending)
+  }, [scope, isCurrent, commitList])
 
-    const next = reconcile(scope.items, pending)
-    scope.loaded = true
-    if (next === scope.items) return
-    showItems(next)
-    scheduleCacheWrite()
-  }, [scope, isCurrent, showItems, scheduleCacheWrite])
+  const stageList = useCallback(async () => {
+    const { daap, commerceYears, items, cacheWrite } = scope
+    if (!daap) return
+    scope.pending = undefined
+    const merge = () => mergePurchasedSnapshots(daap, commerceYears, items)
+    let next: PurchasedAppItem[] | undefined
+    if (commerceYears?.size) await Thread.runInBackground(() => {
+      next = merge()
+    })
+    else next = merge()
+    if (!scope.mounted || !isCurrent() || !cacheWrite.isCurrent() ||
+      daap !== scope.daap || commerceYears !== scope.commerceYears || next === scope.items) return
+    scope.pending = next
+    applyPending()
+  }, [scope, isCurrent, applyPending])
+
+  const startCommerce = useCallback((confirmedEarliestYear: Promise<number | undefined>) => {
+    if (!country || scope.commerceRequest) return
+    const controller = new AbortController()
+    scope.commerceRequest = controller
+    const { cacheWrite, progressOwner } = scope
+    hideCommerceProgress(progressOwner, true)
+    const active = () => !controller.signal.aborted && isCurrent() && cacheWrite.isCurrent()
+    void scope.commerce.refresh({
+      signal: controller.signal, cacheWrite, isCurrent,
+      earliestYear: earliestPurchaseYear(scope.daap), confirmedEarliestYear,
+      onProgress: (completed, total) => {
+        if (active()) showCommerceProgress(progressOwner, completed, total)
+      },
+    }).then(async years => {
+      await confirmedEarliestYear
+      if (!active() || years === scope.commerceYears) return
+      scope.commerceYears = years
+      return stageList()
+    }).catch(() => undefined).finally(() => {
+      if (scope.commerceRequest !== controller) return
+      scope.commerceRequest = undefined
+      hideCommerceProgress(progressOwner)
+    })
+  }, [country, scope, isCurrent, stageList])
+
+  const cancelCommerce = useCallback(() => {
+    scope.commerceRequest?.abort()
+    scope.commerceRequest = undefined
+    hideCommerceProgress(scope.progressOwner, true)
+  }, [scope])
 
   const onScrollPhaseChange = useCallback((_previous: ScrollPhase, phase: ScrollPhase) => {
     if (getCurrentTab() !== Tab.Purchased) return
@@ -111,56 +165,67 @@ export const usePurchaseHistory = (account: string, country: string) => {
     if (!account || scope.request || getCurrentTab() !== Tab.Purchased || !isCurrent()) return
     const controller = new AbortController()
     scope.request = controller
+    const coverage = Promise.withResolvers<number | undefined>()
+    const finishCoverage = () => coverage.resolve(undefined)
+    controller.signal.addEventListener("abort", finishCoverage)
 
     if (scope.error) {
       scope.error = ""
       publish()
     }
     try {
-      let snapshot: PurchasedAppItem[] | undefined
-      if (!scope.snapshotRead) {
-        await Thread.runInBackground(() => {
-          snapshot = readPurchasedAppsSnapshot(account, country)
-        }).catch(() => undefined)
+      const cached = scope.snapshotRead ? undefined : await Promise.all([
+        readPurchasedAppsSnapshot(account, country).catch(() => undefined),
+        scope.commerce.read(),
+      ])
+      if (controller.signal.aborted || !isCurrent()) return
+      if (cached) {
+        const [daap, commerceYears] = cached
+        scope.snapshotRead = true
+        scope.daap = daap
+        scope.commerceYears = commerceYears
+        await stageList()
       }
       if (controller.signal.aborted || !isCurrent()) return
-      scope.snapshotRead = true
-      if (snapshot) showItems(snapshot)
       if (scope.items) scope.refreshListeners.forEach(update => update(true))
 
-      const result = await queryPurchaseHistory(controller.signal)
-      if (controller.signal.aborted || !isCurrent() || result.country !== country) return
-
-      let unchanged = false
-      while (scope.items) {
-        const previous = scope.items
-        await Thread.runInBackground(() => {
-          unchanged = matchesHistory(previous, result.apps)
-        })
-        if (controller.signal.aborted || !isCurrent()) return
-        if (previous === scope.items) break
-      }
-
-      if (unchanged) {
-        scope.loaded = true
-        scope.pending = undefined
+      const request = queryPurchaseHistory(controller.signal)
+      startCommerce(coverage.promise)
+      const result = await request
+      if (controller.signal.aborted || !isCurrent()) return
+      if (result.country !== country) {
+        cancelCommerce()
         return
       }
-      scope.pending = result.apps
-      applyPending()
+
+      const previous = scope.daap
+      let next = result.apps
+      if (previous) await Thread.runInBackground(() => { next = reconcileDaap(previous, result.apps) })
+      if (controller.signal.aborted || !isCurrent()) return
+      scope.loaded = true
+      scope.daap = next
+      coverage.resolve(earliestPurchaseYear(result.apps))
+      if (next === previous) return
+      scheduleCacheWrite()
+      await stageList()
     } catch (error) {
-      if (controller.signal.aborted || !isCurrent() || scope.items) return
+      if (controller.signal.aborted || !isCurrent()) return
+      cancelCommerce()
+      if (scope.items) return
       scope.error = displayError(error, "无法加载购买记录，请重试")
       publish()
     } finally {
+      finishCoverage()
+      controller.signal.removeEventListener("abort", finishCoverage)
       if (scope.request === controller) {
         scope.request = undefined
         scope.refreshListeners.forEach(update => update(false))
       }
     }
-  }, [account, country, scope, isCurrent, publish, showItems, applyPending])
+  }, [account, country, scope, isCurrent, publish, scheduleCacheWrite, stageList, startCommerce, cancelCommerce])
 
   useEffect(() => {
+    scope.mounted = true
     const cancel = () => {
       scope.scrolling = false
       const controller = scope.request
@@ -175,18 +240,39 @@ export const usePurchaseHistory = (account: string, country: string) => {
       if (!scope.loaded) void reload()
     }
     const unsubscribe = subscribeToTabs(onTabChanged)
+    const unsubscribeCleanup = onCacheCleanup("purchased", () => {
+      cancel()
+      cancelCommerce()
+      clearTimeout(scope.saveTimer)
+      scope.saveTimer = undefined
+      scope.daap = undefined
+      scope.commerce = createCommerceHistory(account, country)
+      scope.commerceYears = undefined
+      scope.dirtyDaap = false
+      scope.dirtyCommerce.clear()
+      scope.pending = undefined
+      scope.snapshotRead = false
+      scope.loaded = false
+      scope.cacheWrite = captureCacheWrite("purchased")
+      commitList()
+      onTabChanged(getCurrentTab())
+    })
     onTabChanged(getCurrentTab())
     return () => {
+      scope.mounted = false
       unsubscribe()
+      unsubscribeCleanup()
       cancel()
+      cancelCommerce()
       flushCache()
     }
-  }, [scope, reload, applyPending, flushCache])
+  }, [account, country, scope, reload, applyPending, flushCache, commitList, cancelCommerce])
 
   const items = scope.items ?? emptyItems
   const status: PurchaseHistoryStatus = !account ? "unauthenticated"
     : items.length ? "ready"
       : scope.items ? "empty" : scope.error ? "error" : "loading"
 
-  return { items, status, error: scope.error, reload, onScrollPhaseChange, subscribeRefreshing, scheduleCacheWrite }
+  return { items, status, error: scope.error, reload, onScrollPhaseChange, subscribeRefreshing, scheduleCacheWrite,
+    progressOwner: scope.progressOwner }
 }
