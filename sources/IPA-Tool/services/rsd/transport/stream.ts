@@ -1,10 +1,10 @@
 import type { AbortSignal } from "scripting"
 import type { RSDConnection } from "./connection"
 
-export const bounded = <Result,>(task: Promise<Result>, timeout: number, signal?: AbortSignal): Promise<Result> =>
+export const bounded = <Result,>(task: Promise<Result>, timeout: number | undefined, signal?: AbortSignal): Promise<Result> =>
   new Promise((resolve, reject) => {
     const finish = () => {
-      clearTimeout(timer)
+      if (timer !== undefined) clearTimeout(timer)
       signal?.removeEventListener("abort", abort)
     }
     const fail = (error: unknown) => {
@@ -12,7 +12,7 @@ export const bounded = <Result,>(task: Promise<Result>, timeout: number, signal?
       reject(error)
     }
     const abort = () => fail(signal?.reason ?? new Error("RSD_TRANSPORT_ABORTED"))
-    const timer = setTimeout(() => fail(new Error("RSD_TRANSPORT_TIMEOUT")), timeout)
+    const timer = timeout === undefined ? undefined : setTimeout(() => fail(new Error("RSD_TRANSPORT_TIMEOUT")), timeout)
     signal?.addEventListener("abort", abort)
     if (signal?.aborted) abort()
     void task.then(value => {

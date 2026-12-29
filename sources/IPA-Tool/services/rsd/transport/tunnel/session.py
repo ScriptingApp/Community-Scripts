@@ -68,14 +68,8 @@ def peer_options(options, default_mss):
 
 class Tunnel:
     @classmethod
-    async def connect(cls, host, port, key):
+    async def from_connection(cls, reader, writer, packet_checksum=checksum, send_mtu_limit=None):
         try:
-            from .openssl import accelerated_checksum, open_connection
-        except ImportError as error:
-            raise RuntimeError("RSD_CTYPES_OPENSSL_UNAVAILABLE") from error
-        reader, writer = await open_connection(host, port, key)
-        try:
-            packet_checksum = accelerated_checksum(checksum, MAX_MTU)
             request = json.dumps({"type": "clientHandshakeRequest", "mtu": MAX_MTU}).encode()
             writer.write(MAGIC + struct.pack("!H", len(request)) + request)
             await asyncio.wait_for(writer.drain(), 4)
@@ -91,17 +85,19 @@ class Tunnel:
             rsd = int(reply["serverRSDPort"])
             if not 1280 <= mtu <= MAX_MTU or not 0 < rsd <= 65535:
                 raise ValueError("CDTUNNEL_INVALID_PARAMETERS")
-            return cls(reader, writer, source, destination, mtu, rsd, packet_checksum)
+            send_mtu = min(mtu, send_mtu_limit) if send_mtu_limit is not None else mtu
+            return cls(reader, writer, source, destination, mtu, rsd, packet_checksum, send_mtu)
         except BaseException:
             writer.close()
             raise
 
-    def __init__(self, reader, writer, source, destination, mtu, rsd, packet_checksum=checksum):
+    def __init__(self, reader, writer, source, destination, mtu, rsd, packet_checksum=checksum, send_mtu=None):
         self.reader = reader
         self.writer = writer
         self.source = source
         self.destination = destination
         self.mtu = mtu
+        self.send_mtu = mtu if send_mtu is None else send_mtu
         self.rsd = rsd
         self.packet_checksum = packet_checksum
         self.preferred_write_size = self._preferred_write_size()
@@ -174,6 +170,9 @@ class Tunnel:
         except (OSError, TimeoutError):
             pass
 
+    def tls_info(self):
+        return self.writer.tls_info()
+
 
 class TcpStream:
     def __init__(self, tunnel, local, remote):
@@ -181,7 +180,7 @@ class TcpStream:
         self.local = local
         self.remote = remote
         self.packet_checksum = getattr(tunnel, "packet_checksum", checksum)
-        self.mss = tunnel.mtu - IP_HEADER.size - TCP_HEADER.size
+        self.mss = tunnel.send_mtu - IP_HEADER.size - TCP_HEADER.size
         self.remote_shift = 0
         self.receive_shift = 0
         self.acked = self.next = secrets.randbits(32)
@@ -304,8 +303,8 @@ class TcpStream:
         if not data:
             return
         if self.upload_task is not None:
-            await self.buffer(data)
-            await self._confirm(self.upload_end)
+            end = await self.buffer(data)
+            await self.confirm_delivery(end, timeout=30)
             return
         offset = self.next
         limit = offset + len(data)
@@ -342,19 +341,24 @@ class TcpStream:
         self._discard_confirmed()
         while self.uploads and end - self.uploads[0][0] > BUFFERED_CAPACITY:
             offset, first = self.uploads[0]
-            await self._confirm(offset + len(first))
+            await self.confirm_delivery(offset + len(first), timeout=30)
             self._discard_confirmed()
         self.uploads.append((self.upload_end, data))
         self.upload_end = end
         self.change.set()
+        return end
 
-    async def _confirm(self, end):
-        async with asyncio.timeout(30):
-            while self.acked < end:
+    async def confirm_delivery(self, end, timeout=None):
+        async with asyncio.timeout(timeout):
+            while not self.delivery_confirmed(end):
                 self._check_error()
                 self.confirmed.clear()
                 await self.confirmed.wait()
-        self._check_error()
+        if timeout is not None:
+            self._check_error()
+
+    def delivery_confirmed(self, end):
+        return self.acked >= end
 
     def _discard_confirmed(self):
         while self.uploads and self.uploads[0][0] + len(self.uploads[0][1]) <= self.acked:

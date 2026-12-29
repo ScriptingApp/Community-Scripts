@@ -1,4 +1,5 @@
-import { Button, VStack, type VirtualNode, type VStackProps } from "scripting"
+import { VStack, type VirtualNode, type VStackProps } from "scripting"
+import { stackSwipeActionButton } from "../../../components/SwipeActionStyle"
 import { getAppState, useAppsHook, type DownloadTaskState } from "../../../hooks/useAppsState"
 import { removeDownloadTask } from "../../../services/downloadService"
 import { tr } from "../../../localization"
@@ -6,7 +7,7 @@ import { tr } from "../../../localization"
 const canRemove = (task: Partial<DownloadTaskState> | undefined, id: string, account: string) =>
   task?.down?.id === id && !task.down.tf && !!account && task.down.accountEmail === account &&
   (task.status === "queued" || task.status === "downloading" || task.status === "cancelled" || task.status === "failed" ||
-    (task.down.installMode === "stream" && (task.status === "paused" || task.status === "interrupted")))
+    (task.down.installMode === "stream" && (task.status === "paused" || task.status === "systemPaused" || task.status === "interrupted")))
 
 export default function PurchasedAppSwipe({ id, account, downloadAction, children }: Pick<VStackProps, "children"> & {
   id: string
@@ -18,9 +19,10 @@ export default function PurchasedAppSwipe({ id, account, downloadAction, childre
     if (canRemove(getAppState(id), id, account)) removeDownloadTask(id)
   }
   const actions = [
+    ...(removable ? [stackSwipeActionButton({
+      systemName: "trash", tint: "systemRed", accessibilityLabel: tr("删除下载任务"), action: remove,
+    })] : []),
     ...(downloadAction ? [downloadAction] : []),
-    ...(removable ? [<Button title="" systemImage="trash" imageScale="small" tint="systemRed"
-      accessibilityLabel={tr("删除下载任务")} action={remove} />] : []),
   ]
 
   return (

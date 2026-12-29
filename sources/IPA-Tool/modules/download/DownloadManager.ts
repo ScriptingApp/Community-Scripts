@@ -1,8 +1,8 @@
 import { DownloadTask } from "./DownloadTask";
 import type { DownloadTaskOptions, DownloadStatus } from "./types";
-import { Notification } from "scripting";
 import { BackgroundManager } from "../BackgroundManager";
 import { tr } from "../../localization"
+import { scheduleAppNotification } from "../../utils/scheduleAppNotification";
 
 /**
  * 下载管理器配置选项
@@ -54,7 +54,7 @@ export class DownloadManager {
   createTask(options: DownloadTaskOptions): DownloadTask {
     if (!this.canAddTask()) {
       const title = tr("最多只能添加 {0} 个任务", this.maxTaskCount);
-      Notification.schedule({ title });
+      void scheduleAppNotification({ title });
       throw new Error(title);
     }
 
@@ -62,7 +62,6 @@ export class DownloadManager {
       .onStart(() => {
         if (!this.canStartDownload()) {
           const title = tr("最多只能同时下载 {0} 个任务", this.maxDownloadingCount);
-          // Notification.schedule({ title });
           throw Object.assign(new Error(title), { status: "queued" });
         }
 

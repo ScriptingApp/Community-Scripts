@@ -12,7 +12,7 @@ import {
   type TestFlightEnvironment,
 } from "../../../services/api/testFlight"
 import { downloadTaskKey } from "../../../utils/downloadPaths"
-import DownloadIcon, { downloadIconLayout } from "../../SearchNext/components/DownloadIcon"
+import DownloadIcon, { downloadIconLayout } from "../../../components/DownloadIcon"
 import { tr } from "../../../localization"
 import { displayError, showAlert } from "../../../localization/feedback"
 import { activeTestFlightDownloadOwner, downloadTestFlightPackage, matchingTestFlightDownloadAccount } from "./TestFlightDownloadSwipe"
@@ -50,6 +50,7 @@ export const testFlightInstallLabels = (target: string, build?: TestFlightBuild,
     : build?.available === false && !build.deviceIncompatible ? tr("查找 IPA {0}", target) : tr("下载操作 {0}", target),
   unsupported: tr("{0} 不支持 IPA 下载", target),
   cancel: tr("取消 {0} 的下载准备", target),
+  systemPaused: tr("请在主屏幕继续"),
 })
 
 type InstallTargetProps = InstallButtonProps & { taskKey: string; environment: TestFlightEnvironment; stream: boolean }
@@ -120,14 +121,15 @@ function TestFlightInstallControl({
   const directAccount = taskOwner ?? (downloadAccounts ? preferredAccount ?? downloadAccounts[0] : account)
   const supported = !!build && (!!taskOwner || !build.deviceIncompatible || canRequestTestFlightBuild(build, environment))
   const streamStatus = stream ? taskStatus : undefined
-  const streamBusy = streamStatus === "queued" || streamStatus === "installing"
+  const streamBusy = streamStatus === "queued" || streamStatus === "installing" || streamStatus === "systemPaused"
   const streamAction = streamStatus === "downloading" ? tr("暂停") : streamStatus === "paused" ? tr("继续")
     : streamStatus === "fetching" ? tr("取消") : streamStatus === "queued" ? tr("排队中")
-    : streamStatus === "installing" ? tr("正在安装")
+    : streamStatus === "installing" ? tr("正在安装") : streamStatus === "systemPaused" ? labels.systemPaused
     : streamStatus === "interrupted" || streamStatus === "failed" || streamStatus === "cancelled" ? tr("重试")
     : undefined
 
   const install = async (owner?: string, cancelPreparation = true) => {
+    if (streamBusy) return
     if (!stream && !taskOwner && getTestFlightDownloadEnvironment() !== environment) return
     const pending = preparation.current.get(taskKey)
     if (pending) {

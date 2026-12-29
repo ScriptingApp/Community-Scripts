@@ -39,12 +39,16 @@
       28108
     ],
     [
-      "web-sap-signer/runtime/sap.wasm",
-      53890585
+      "web-sap-signer/LICENSE.apple-auth",
+      1066
     ],
     [
-      "web-sap-signer/runtime/unicorn_x86.js",
-      1138968
+      "web-sap-signer/LICENSE.mbedtls",
+      29852
+    ],
+    [
+      "web-sap-signer/runtime/apple-auth.wasm",
+      261936
     ]
   ],
   "Netlify Panel": [

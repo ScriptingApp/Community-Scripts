@@ -17,6 +17,7 @@ export type DownloadStatus =
   | "failed"
   | "interrupted"
   | "paused"
+  | "systemPaused"
   | "deleted"
   | "fetching";
 
@@ -104,6 +105,8 @@ export type DownloadOutput = (path: string, signal: AbortSignal) => Promise<Down
 export type DownloadExecution = (run: {
   signal: AbortSignal;
   waitForResume: (connectionSignal: AbortSignal) => Promise<void>;
+  isLocallyPaused: () => boolean;
+  setExternalPause: (paused: boolean) => void;
   pauseOnError: (error: unknown) => void;
   progress: DownloadProgressCallback;
   commit: () => void;

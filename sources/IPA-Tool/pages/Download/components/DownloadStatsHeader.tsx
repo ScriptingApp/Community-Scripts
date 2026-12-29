@@ -25,7 +25,7 @@ export function DownloadStatsHeader({ items, language }: DownloadStatsHeaderProp
   }, [items])
 
   const stats = useMemo(() => {
-    const counts = { total: value.length, downloading: 0, completed: 0, cancelled: 0, queued: 0, failed: 0 }
+    const counts = { total: value.length, downloading: 0, completed: 0, paused: 0, queued: 0, failed: 0 }
     const statuses = new Map<string, string>()
     for (const item of value) {
       const previous = taskStatuses.current.get(item.id)
@@ -34,7 +34,8 @@ export function DownloadStatsHeader({ items, language }: DownloadStatsHeaderProp
         initialized.current ||= item.status === "completed" && previous !== undefined && previous !== "completed"
       }
       if (item.status === "downloading") counts.downloading += 1
-      if (item.status === "paused" || (item.status === "cancelled" && item.installMode !== "stream")) counts.cancelled += 1
+      if (item.status === "paused" || item.status === "systemPaused" ||
+          (item.status === "cancelled" && item.installMode !== "stream")) counts.paused += 1
       if (item.status === "queued") counts.queued += 1
       if (item.status === "failed" || item.status === "interrupted") counts.failed += 1
     }
@@ -72,9 +73,9 @@ export function DownloadStatsHeader({ items, language }: DownloadStatsHeaderProp
             </AnimTextGlassBadge>
           )}
 
-          {stats.cancelled > 0 && (
+          {stats.paused > 0 && (
             <AnimTextGlassBadge style="teal" showDot font={META_FONT_SIZE} fontWeight="medium" anim="numericTextCountsUp">
-              {`${tr("已暂停")} `}{stats.cancelled}
+              {`${tr("已暂停")} `}{stats.paused}
             </AnimTextGlassBadge>
           )}
 
@@ -92,5 +93,5 @@ export function DownloadStatsHeader({ items, language }: DownloadStatsHeaderProp
         </HStack>
       </VStack>
     )
-  }, [language, stats.total, stats.downloading, stats.completed, stats.cancelled, stats.queued, stats.failed])
+  }, [language, stats.total, stats.downloading, stats.completed, stats.paused, stats.queued, stats.failed])
 }

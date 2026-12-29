@@ -45,7 +45,7 @@ export default function TestFlightAccountPicker({ accounts, signedOut, selection
             <VStack alignment="leading" spacing={0} padding={{ vertical: popoverPadding }}>
               {ordered.map(account => {
                 const requiresLogin = account !== undefined && signedOut.has(account)
-                const selected = account === selection && !requiresLogin
+                const selected = account === selection
                 return (
                   <Button key={account ?? "all"} buttonStyle="plain"
                     accessibilityLabel={account ?? labels.all} accessibilityValue={requiresLogin ? labels.signedOut : undefined}

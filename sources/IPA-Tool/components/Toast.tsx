@@ -10,6 +10,7 @@ import { AnimText } from "./AnimText"
 import { tr } from "../localization"
 
 const toastRadius = 22
+const toastIconFrame = { width: 52, height: 52 } as const
 const toastGlass = UIGlass.clear().interactive(true)
 const toastShape = {
   type: "rect" as const,
@@ -22,18 +23,21 @@ export type ToastType = "loading" | "success" | "error" | "info"
 interface ToastProps {
   type: ToastType
   message: string
+  showLoadingMessage?: boolean
 }
 
 /**
  * Toast 内容组件
  * 根据类型显示不同的图标和文字
  */
-export const Toast = ({ type, message }: ToastProps) => {
+export const Toast = ({ type, message, showLoadingMessage = false }: ToastProps) => {
+  const showsMessage = type !== "loading" || showLoadingMessage
+  const iconFrame = showLoadingMessage ? toastIconFrame : undefined
   return (
     <VStack
       spacing={8}
       padding={16}
-      frame={type === "loading" ? undefined : { minWidth: 200 }}
+      frame={showsMessage ? { minWidth: 200 } : undefined}
       alignment="center"
       glassEffect={{ glass: toastGlass, shape: toastShape }}
       overlay={
@@ -54,12 +58,14 @@ export const Toast = ({ type, message }: ToastProps) => {
     >
       {/* 根据类型显示不同的图标 */}
       {type === "loading" && (
-        <ProgressView progressViewStyle="circular" controlSize="large" accessibilityLabel={message || tr("正在加载")} />
+        <ProgressView progressViewStyle="circular" controlSize="large" frame={iconFrame} accessibilityLabel={message || tr("正在加载")}
+          accessibilityHidden={showLoadingMessage && !!message} />
       )}
       {type === "success" && (
         <Image
           systemName="checkmark.circle.fill"
           font={48}
+          frame={iconFrame}
           foregroundStyle="systemGreen"
         />
       )}
@@ -67,6 +73,7 @@ export const Toast = ({ type, message }: ToastProps) => {
         <Image
           systemName="xmark.circle.fill"
           font={48}
+          frame={iconFrame}
           foregroundStyle="systemRed"
         />
       )}
@@ -74,13 +81,14 @@ export const Toast = ({ type, message }: ToastProps) => {
         <Image
           systemName="info.circle.fill"
           font={48}
+          frame={iconFrame}
           foregroundStyle="systemBlue"
         />
       )}
 
 
       {/* 文字 */}
-      {type !== "loading" && (
+      {showsMessage && (
         <AnimText font="body" foregroundStyle="label" multilineTextAlignment="center">
           {message}
         </AnimText>

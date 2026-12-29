@@ -8,6 +8,7 @@ type CatalogFrame = {
   rows: TestFlightCatalogRow[]
   selectedAccount?: string
   selectionPhase?: "login" | "catalog"
+  selectionError?: string
   catalogLoading: boolean
   hasSignedInAccounts: boolean
   failedAccounts: string[]
@@ -25,20 +26,20 @@ export const useTestFlightListFrame = (catalog: CatalogFrame, data: TestFlightUp
   })
   useEffect(() => () => { motion.cancelSettled(retry) }, [motion, retry])
 
-  if (!motion.busy) {
+  const previous = displayed.current
+  if (!motion.busy || live.selectedAccount !== previous.selectedAccount) {
     displayed.current = live
     pending.current = false
   } else {
-    const previous = displayed.current
     pending.current = live.rows !== previous.rows || live.installed !== previous.installed || live.updates !== previous.updates ||
-      live.selectedAccount !== previous.selectedAccount || live.selectionPhase !== previous.selectionPhase ||
+      live.selectionPhase !== previous.selectionPhase || live.selectionError !== previous.selectionError ||
       live.catalogLoading !== previous.catalogLoading || live.hasSignedInAccounts !== previous.hasSignedInAccounts ||
       live.failedAccounts.length !== previous.failedAccounts.length ||
       live.failedAccounts.some((account, index) => account !== previous.failedAccounts[index])
   }
   useEffect(() => {
     if (pending.current) motion.whenSettled(retry)
-  }, [catalog.rows, catalog.selectedAccount, catalog.selectionPhase, catalog.catalogLoading,
+  }, [catalog.rows, catalog.selectedAccount, catalog.selectionPhase, catalog.selectionError, catalog.catalogLoading,
     catalog.hasSignedInAccounts, catalog.failedAccounts, data, motion, retry])
   const frame = displayed.current
   const rows = useTestFlightListRows(frame.rows, frame.installed, frame.updates)

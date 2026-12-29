@@ -1,3 +1,4 @@
+import { AppConfig } from "../../../../constants/AppConfig"
 import { AppResources } from "../../../../constants/AppResources"
 import type { AbortSignal } from "scripting"
 import { TESTFLIGHT_NATIVE_AUTH_HEADERS } from "../appleHeaders"
@@ -129,7 +130,7 @@ export const login = async ({ appleId, password, code }: LoginParams, signal?: A
     const prior = sessionFor(account)
     const { parsed, response, hasAmd } = await authenticateNative(
       { appleId: appleId.trim(), password, code: verification },
-      { guid, headers: TESTFLIGHT_NATIVE_AUTH_HEADERS },
+      { guid, headers: TESTFLIGHT_NATIVE_AUTH_HEADERS, useSignatureCache: AppConfig.experimental.sapSignCache },
     )
     assertCurrent()
     const result = record(parsed)

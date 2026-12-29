@@ -11,6 +11,8 @@ const emptyBytes = new Uint8Array()
 
 type FileWriteHooks = {
   beforeWrite?: () => Promise<void>
+  isPaused?: () => boolean
+  onDelivered?: (bytes: number) => void
   commit?: () => void
   confirm?: boolean
 }
@@ -165,12 +167,18 @@ export class RemoteXpc {
     const available = () => Math.min(this.connectionWindow, this.windows.get(stream) ?? 0)
     let sent = 0
     while (sent < data.length) {
-      if (file?.beforeWrite) await this.readWhileOpen(file.beforeWrite)
       if (available() <= 0) {
         await this.changed(30_000)
         continue
       }
+      const precedingWrites = this.writes
+      if (file?.beforeWrite) {
+        await precedingWrites
+        await this.readWhileOpen(file.beforeWrite)
+      }
+      if (this.writes !== precedingWrites) continue
       sent += await this.queueWrite(async () => {
+        if (file?.beforeWrite && file.isPaused?.()) return 0
         const length = Math.min(capacity, available(), data.length - sent)
         if (length <= 0) return 0
         const frames = new Uint8Array(length + frameHeaderSize * Math.ceil(length / payloadSize))
@@ -180,11 +188,17 @@ export class RemoteXpc {
           start += payload.length
           offset += frameHeaderSize + payload.length
         }
-        const commit = sent + length === data.length ? file?.commit : undefined
+        const end = sent + length
+        const commit = end === data.length ? file?.commit : undefined
+        const onDelivered = file?.onDelivered && (() => file.onDelivered?.(end))
+        const buffered = !!file && this.transferring && !commit && !file.confirm
         commit?.()
         this.connectionWindow -= length
         this.windows.set(stream, this.windows.get(stream)! - length)
-        await this.socket.write(frames, file ? { batch: true, buffered: this.transferring && !commit && !file.confirm } : undefined)
+        const options = buffered ? { batch: true, buffered: true, onDelivered } as const
+          : file ? { batch: true, buffered: false } as const : undefined
+        await this.socket.write(frames, options)
+        if (!buffered) onDelivered?.()
         return length
       })
     }

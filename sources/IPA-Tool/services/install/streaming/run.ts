@@ -54,7 +54,7 @@ const refreshStoreSource = async (down: DownloadTaskDown, signal: AbortSignal) =
 export const runStreamInstall = (key: string, down: DownloadTaskDown,
   initialDescriptor?: StreamSource,
 ): DownloadExecution => async run => {
-  const { signal, waitForResume, pauseOnError, progress, commit } = run
+  const { signal, waitForResume, isLocallyPaused, setExternalPause, pauseOnError, progress, commit } = run
   const { accountEmail, bundleId, externalVersionId, buildNumber, displayVersion } = down
   if (!accountEmail || !bundleId || !externalVersionId || !buildNumber || !displayVersion ||
       (down.tf ? !isDefaultTestFlightTask(down) : down.storePlatform !== PLATFORM.IOS))
@@ -70,7 +70,7 @@ export const runStreamInstall = (key: string, down: DownloadTaskDown,
     if (!getAppState(key).installMayHaveCompleted) return
     const installed = await readInstalledApps(signal)
     signal.throwIfAborted()
-    if (!installed || installed.some(app => app.bundleId === bundleId && app.build === buildNumber && app.version === displayVersion))
+    if (!installed?.isCurrent() || installed.apps.some(app => app.bundleId === bundleId && app.build === buildNumber && app.version === displayVersion))
       throw unknownInstall()
     setPossibleCommit(false)
   }
@@ -94,6 +94,7 @@ export const runStreamInstall = (key: string, down: DownloadTaskDown,
     const result = await installation.run(
       { wrapper, metadata, sinf, expandedBytes, wireBytes, bundleId, buildNumber, localizedName: down.name },
       plan.stream(primeStream(source), sourceController.signal), event => {
+        if (event.phase === "systemPause") setExternalPause(event.paused)
         if (event.phase === "transfer") {
           progress({ downloaded: event.bytes, total: event.total, percent: event.bytes / event.total })
         }
@@ -101,7 +102,7 @@ export const runStreamInstall = (key: string, down: DownloadTaskDown,
           setPossibleCommit(true)
           commit()
         }
-      }, waitForResume)
+      }, { waitForResume, isPaused: isLocallyPaused })
     if (result.kind === "succeeded") return
     if (result.kind === "unknown") throw unknownInstall()
     if (result.kind === "rejected" || result.kind === "cancelled") setPossibleCommit(false)

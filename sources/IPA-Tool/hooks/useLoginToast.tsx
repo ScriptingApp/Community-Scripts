@@ -39,7 +39,7 @@ export interface UseLoginToastReturn {
  * Toast 状态管理 Hook
  * @returns 返回 toast 配置对象和显示方法
  */
-export const useLoginToast = (): UseLoginToastReturn => {
+export const useLoginToast = ({ showLoadingMessage = false }: { showLoadingMessage?: boolean } = {}): UseLoginToastReturn => {
   const [toast, setToast] = useState<ToastState>({
     type: "loading",
     message: "",
@@ -61,9 +61,9 @@ export const useLoginToast = (): UseLoginToastReturn => {
       onChanged: (show: boolean) => {
         setToast(prev => ({ ...prev, show }));
       },
-      content: <Toast {...toast} />,
+      content: <Toast {...toast} showLoadingMessage={showLoadingMessage} />,
     };
-  }, [toast]);
+  }, [toast, showLoadingMessage]);
 
   return {
     toastConfig,

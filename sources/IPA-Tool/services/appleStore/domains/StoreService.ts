@@ -1,10 +1,12 @@
 import type { AbortController, RedirectRequest } from "scripting";
-import type {
-  AppVersionTuple,
-  AppSearchSuccess,
-  ITunesSearchResultItem,
-  SearchAppParams,
-  AppInfo,
+import {
+  normalizeStoreAppKind,
+  TV_SEARCH_ENTITY,
+  type AppVersionTuple,
+  type AppSearchSuccess,
+  type ITunesSearchResultItem,
+  type SearchAppParams,
+  type AppInfo,
 } from "../../../types/appStore";
 import {
   PLATFORM,
@@ -13,10 +15,13 @@ import {
 } from "../../../constants/Platform";
 import { getMac, request } from "../runtime";
 import { AppConfig } from "../../../constants/AppConfig";
-import { generateKBSync } from "../../../web-sap-signer";
+import { generateKBSync, SapSignerSession } from "../../../web-sap-signer";
 import { plist } from "../../../utils/plist";
 import { AuthService } from "./AuthService";
-import { storeAccountRevision, storefrontCode } from "../runtime/storeAccounts";
+import { storeAccountRevision, storefrontCode, type StoreAccount } from "../runtime/storeAccounts";
+import { createCommercePageReader } from "../runtime/commercePurchasePage";
+import { queryDaapPurchaseHistory, replayDaapPurchaseHistory } from "../runtime/daapPurchaseHistory";
+import { getPurchaseHistoryRequest, setPurchaseHistoryRequest } from "../runtime/purchaseHistoryRequestCache";
 import { formatAppInfo } from "../runtime/appInfoFormatter";
 import { APPLE_COMMON_HEADERS } from "../runtime/appleHeaders";
 import { getDownloadAmdHeaders } from "../runtime/storeAmd";
@@ -28,6 +33,7 @@ import {
 } from "../runtime/errors";
 import { VersionCacheRepository } from "../runtime/VersionCacheRepository";
 import { TvVersionCacheRepository } from "../runtime/TvVersionCacheRepository";
+import { captureCacheWrite } from "../../../utils/cacheWriteScope";
 import type {
   AppleAppInfoResponse,
   AppleAppInfoResponseWithData,
@@ -40,6 +46,7 @@ import { tr } from "../../../localization"
 
 export type GetAppInfoOptions = {
   signal?: AbortController["signal"];
+  allowPurchase?: boolean;
 };
 
 export type GetAppInfoParams = {
@@ -66,6 +73,7 @@ const getVersionCacheRepository = (
 
 type RawPlatformApp = {
   id?: string | number;
+  kind?: string;
   name?: string;
   description?: { standard?: string };
   artwork?: { url?: string };
@@ -95,49 +103,25 @@ const formatPlatformApp = (
 ): AppSearchSuccess => {
   const offer = app.offers?.[0];
   const version = offer?.version;
+  const rating = app.userRating?.value;
 
   return {
     id: String(app.id ?? appId),
     name: app.name ?? "",
+    lookupKind: normalizeStoreAppKind(app.kind),
     description: app.description?.standard ?? "",
     icon: formatAppIconUrl(app.artwork?.url),
     category: app.genreNames?.join(" • ") ?? "",
     version: version?.display ?? "",
-    size: offer?.assets?.[0]?.size ?? 0,
-    price: offer?.priceFormatted ?? "Free",
-    averageUserRating: Number((app.userRating?.value ?? 0).toFixed(1)),
-    userRatingCount: app.userRating?.ratingCount ?? 0,
+    size: offer?.assets?.[0]?.size,
+    price: offer?.priceFormatted,
+    averageUserRating: rating == null ? undefined : Number(rating.toFixed(1)),
+    userRatingCount: app.userRating?.ratingCount,
     minimumOsVersion: app.minimumOSVersion ?? "",
     currency: "",
     externalVersionId: version?.externalId
       ? String(version.externalId)
       : undefined,
-  };
-};
-
-/** 将 iTunes Lookup 结果转换为搜索卡片使用的统一数据。 */
-export const formatLookupApp = (
-  app: ITunesSearchResultItem,
-  appId: string
-): AppSearchSuccess => {
-  const artwork = app.artworkUrl512 ?? app.artworkUrl100 ?? app.artworkUrl60;
-  const icon = formatAppIconUrl(artwork);
-  const price =
-    app.formattedPrice ?? (app.price > 0 ? String(app.price) : "Free");
-
-  return {
-    id: String(app.trackId ?? appId),
-    name: app.trackName ?? app.trackCensoredName ?? "",
-    description: app.description ?? "",
-    icon,
-    category: app.genres?.join(" • ") ?? app.primaryGenreName ?? "",
-    version: app.version ?? "",
-    size: Number(app.fileSizeBytes) || 0,
-    price,
-    averageUserRating: Number((app.averageUserRating ?? 0).toFixed(1)),
-    userRatingCount: app.userRatingCount ?? 0,
-    minimumOsVersion: app.minimumOsVersion ?? "",
-    currency: app.currency ?? "",
   };
 };
 
@@ -167,7 +151,7 @@ const processVersionIdList = (appInfo: AppInfo): AppVersionTuple[] => {
 };
 
 export class StoreService {
-  /** 请求 Apple 下载信息，并保留 CK 刷新和自动购买恢复出口。 */
+  /** 请求 Apple 下载信息；已有许可查询可禁用自动购买。 */
   static getAppInfo(params: GetAppInfoParams): Promise<AppInfo> {
     return this.#getAppInfo(params, false);
   }
@@ -249,7 +233,9 @@ export class StoreService {
     const responseData = plist.parse(dataText) as AppleAppInfoResponse | null;
 
     AuthService.assertActiveAccount(account, revision);
-    return this.#processAppInfoData(responseData, params, purchaseConfirmed, account, revision);
+    return this.#processAppInfoData(responseData, params, purchaseConfirmed, {
+      account, revision, storefrontId: headers["X-Apple-Store-Front"],
+    });
   }
 
   /** 处理 Apple 下载信息响应。 */
@@ -257,8 +243,7 @@ export class StoreService {
     data: AppleAppInfoResponse | null,
     params: GetAppInfoParams,
     purchaseConfirmed: boolean,
-    account: string,
-    revision: number,
+    { account, revision, storefrontId }: { account: string; revision: number; storefrontId: string },
   ): Promise<AppInfo> {
     const { salableAdamId, rootUrl, options } = params;
     options?.signal?.throwIfAborted();
@@ -279,7 +264,7 @@ export class StoreService {
     }
 
     // 未找到许可，购买应用后重试当前接口。
-    if (failureType === APPLE_FAILURE_CODES.LICENSE_NOT_FOUND) {
+    if (failureType === APPLE_FAILURE_CODES.LICENSE_NOT_FOUND && options?.allowPurchase !== false) {
       if (purchaseConfirmed) throw new AppInfoError(tr("❌Apple 已确认购买成功，但仍未返回下载许可"));
       await this.purchaseApp(salableAdamId, options?.signal, account, revision);
       return this.#getAppInfo(params, true, account, revision);
@@ -303,11 +288,7 @@ export class StoreService {
     }
 
     // 数据有效，格式化后返回。
-    const formatData = await formatAppInfo(
-      data as AppleAppInfoResponseWithData,
-      account,
-    );
-    return formatData;
+    return formatAppInfo(data as AppleAppInfoResponseWithData, account, storefrontId);
   }
 
   /** 搜索 Apple 应用并返回搜索结果。 */
@@ -315,7 +296,11 @@ export class StoreService {
     { term, country, entity, limit }: SearchAppParams,
     signal?: AbortController["signal"]
   ) {
-    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${encodeURIComponent(country)}&entity=${encodeURIComponent(entity)}&explicit=no&limit=${limit}`;
+    const entityParam = `entity=${encodeURIComponent(entity)}`;
+    const filters = entity === TV_SEARCH_ENTITY
+      ? `${entityParam}&explicit=no`
+      : `media=software&${entityParam}`;
+    const url = `https://itunes.apple.com/search?term=${encodeURIComponent(term)}&country=${encodeURIComponent(country)}&${filters}&limit=${limit}`;
     const response = await request(url, {
       headers: APPLE_COMMON_HEADERS,
       signal,
@@ -367,6 +352,7 @@ export class StoreService {
     getAppInfo: () => Promise<AppInfo>;
     store: Store;
   }) {
+    const cacheWrite = captureCacheWrite("versions");
     const cache = getVersionCacheRepository(store.platform);
     const { cacheDate, versions: cached } = await cache.read(salableAdamId);
     if (cached.length && cacheDate === getCacheDate()) return cached;
@@ -381,7 +367,7 @@ export class StoreService {
         ? mergeVersionList(officialVersions, thirdPartyVersions)
         : thirdPartyVersions;
 
-    await cache.set(salableAdamId, versions);
+    await cacheWrite.write(() => cache.set(salableAdamId, versions));
     return versions;
   }
 
@@ -405,7 +391,40 @@ export class StoreService {
     }
   }
 
-  /** 向 Apple 提交免费应用购买请求。 */
+  /** 用当前保存的 CK 查 DAAP；按设备和账号复用请求，重放失败直接抛出。 */
+  static async queryPurchasedApps(account: StoreAccount, signal?: AbortController["signal"]) {
+    const guid = getMac();
+    if (!guid.trim()) throw new TypeError(tr("guid 不能为空"));
+    const useCache = AppConfig.experimental.sapSignCache;
+    const useRequestCache = useCache && !!account.Cookie;
+    const cached = useRequestCache ? getPurchaseHistoryRequest(guid, account.account) : null;
+    if (cached) return replayDaapPurchaseHistory(account, guid, cached, signal);
+
+    const signer = SapSignerSession.initialize(guid, { useCache });
+    try {
+      const { apps, items } = await queryDaapPurchaseHistory(account, guid, signer, signal);
+      if (useRequestCache) setPurchaseHistoryRequest(guid, account.account, items);
+      return apps;
+    } finally {
+      await signer.close();
+    }
+  }
+
+  /** 用本轮刷新的会话读指定年份和页码；每个读器独立保留重定向与 Cookie。 */
+  static createCommercePurchaseReader(
+    account: StoreAccount,
+    cookie: string,
+    signal: AbortController["signal"],
+    revision: number,
+  ) {
+    return createCommercePageReader(cookie, {
+      "X-Apple-Store-Front": account.storefrontId,
+      "X-Dsid": account.dsPersonId ?? "",
+      ...(account.passwordToken ? { "X-Token": account.passwordToken } : {}),
+    }, signal, () => AuthService.assertActiveAccount(account.account, revision));
+  }
+
+  /** 向 Apple 提交免费应用购买请求；STDQ 与 GAME 共用本次取得的 CK。 */
   static async purchaseApp(
     salableAdamId: number | string,
     signal?: AbortController["signal"],
@@ -414,46 +433,48 @@ export class StoreService {
   ): Promise<number | string> {
     signal?.throwIfAborted();
     AuthService.assertActiveAccount(account, revision);
-    const { dsPersonId, passwordToken, storefrontId, Cookie } =
-      await AuthService.refreshCookie(account);
-    AuthService.assertActiveAccount(account, revision);
-    signal?.throwIfAborted();
-    const body = String(
-      plist.build({
-        appExtVrsId: "0",
-        buyWithoutAuthorization: "true",
-        guid: getMac(),
-        hasAskedToFulfillPreorder: "true",
-        hasDoneAgeCheck: "true",
-        price: "0",
-        pricingParameters: "STDQ",
-        productType: "C",
-        salableAdamId,
-      })
-    );
-    const response = await request(
-      "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/buyProduct",
-      {
-        method: "POST",
-        body,
-        signal,
-        headers: {
-          ...APPLE_COMMON_HEADERS,
-          Cookie: String(Cookie ?? ""),
-          "X-Token": String(passwordToken ?? ""),
-          "X-Dsid": String(dsPersonId ?? ""),
-          "iCloud-DSID": String(dsPersonId ?? ""),
-          "X-Apple-Store-Front": storefrontCode(storefrontId),
+    const current = await AuthService.refreshCookie(account, signal);
+    const cookie = current.Cookie;
+    if (!cookie) throw new PurchaseError(tr("商店会话不可用，请重新登录"));
+    const guid = getMac();
+    const submit = async (pricingParameters: "STDQ" | "GAME") => {
+      signal?.throwIfAborted();
+      AuthService.assertActiveAccount(current.account, revision);
+      const response = await request(
+        "https://buy.itunes.apple.com/WebObjects/MZFinance.woa/wa/buyProduct",
+        {
+          method: "POST",
+          body: String(plist.build({
+            appExtVrsId: "0",
+            buyWithoutAuthorization: "true",
+            guid,
+            hasAskedToFulfillPreorder: "true",
+            hasDoneAgeCheck: "true",
+            price: "0",
+            pricingParameters,
+            productType: "C",
+            salableAdamId,
+          })),
+          signal,
+          headers: {
+            ...APPLE_COMMON_HEADERS,
+            Cookie: cookie,
+            "X-Token": String(current.passwordToken ?? ""),
+            "X-Dsid": String(current.dsPersonId ?? ""),
+            "iCloud-DSID": String(current.dsPersonId ?? ""),
+            "X-Apple-Store-Front": storefrontCode(current.storefrontId),
+          },
         },
-      }
-    );
-    const purchaseResult = plist.parse(
-      await response.text()
-    ) as ApplePurchaseResponse | null;
+      );
+      return plist.parse(await response.text()) as ApplePurchaseResponse | null;
+    };
+    const first = await submit("STDQ");
+    const purchaseResult = first?.failureType === APPLE_FAILURE_CODES.DOWNLOAD_TEMPORARILY_UNAVAILABLE
+      ? await submit("GAME") : first;
     const { failureType, jingleDocType, customerMessage, status = 0 } = purchaseResult ?? {};
-    const errorMessage = getAppleFailureMessage(failureType);
 
-    if (errorMessage) throw new PurchaseError(errorMessage);
+    const errorMessage = getAppleFailureMessage(failureType);
+    if (errorMessage) throw new PurchaseError(errorMessage, failureType);
     if (jingleDocType === "purchaseSuccess" && status === 0) return salableAdamId;
 
     const message = typeof customerMessage === "string" ? customerMessage.trim() : "";

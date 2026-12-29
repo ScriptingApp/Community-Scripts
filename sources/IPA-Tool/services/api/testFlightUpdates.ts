@@ -1,11 +1,19 @@
 import type { AbortSignal } from "scripting"
 import { testFlightAccountKey as accountKey, isNewerTestFlightBuild, readInstalledTestFlightApps, TestFlightService,
   type InstalledTestFlightApp, type TestFlightApp, type TestFlightBuild, type TestFlightBuildTarget } from "../appleStore"
+import { onRsdConnectionChanged, onRsdPairingChanged } from "../rsd"
 
 export { onNativeInstallComplete as onTestFlightInstallationComplete } from "../install"
-export { onRsdPairingChanged as onTestFlightDeviceChanged } from "../rsd"
 export { isNewerTestFlightBuild, onTestFlightUpdateIdentitiesChanged } from "../appleStore"
 export type { InstalledTestFlightApp } from "../appleStore"
+
+export const onTestFlightDeviceChanged = (listener: (change: "pairing" | "disconnected") => void) => {
+  const stopPairing = onRsdPairingChanged(() => listener("pairing"))
+  const stopConnection = onRsdConnectionChanged(active => {
+    if (!active) listener("disconnected")
+  })
+  return () => { stopConnection(); stopPairing() }
+}
 
 type UpdateApp = TestFlightApp & { latest: TestFlightBuild }
 type ConfirmedUpdate = { account: string; app: UpdateApp }
@@ -100,11 +108,14 @@ export const listTestFlightUpdates = async (
 export const checkInstalledTestFlightUpdates = async (
   accounts: string[], signal: AbortSignal, cachedTargets?: TestFlightUpdateTarget[],
   onInstalled?: (installed: InstalledTestFlightApp[] | undefined) => void,
-): Promise<TestFlightUpdate[] | undefined> => {
-  const installed = await readInstalledTestFlightApps(cachedTargets === undefined ? signal : undefined)
+) => {
+  const scan = await readInstalledTestFlightApps(cachedTargets === undefined ? signal : undefined)
   signal.throwIfAborted()
-  onInstalled?.(installed)
-  if (!installed) return
-  if (!installed.length || !accounts.length) return []
-  return listTestFlightUpdates(accounts, installed, signal, cachedTargets)
+  if (!scan?.isCurrent()) {
+    onInstalled?.(undefined)
+    return
+  }
+  onInstalled?.(scan.apps)
+  const updates = scan.apps.length && accounts.length ? await listTestFlightUpdates(accounts, scan.apps, signal, cachedTargets) : []
+  return { updates, isCurrent: scan.isCurrent }
 }

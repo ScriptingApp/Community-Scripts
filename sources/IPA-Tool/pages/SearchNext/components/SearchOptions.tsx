@@ -1,13 +1,14 @@
 import { Button, HStack, Image, Menu, RoundedRectangle, Spacer, Text, VStack, type VirtualNode } from "scripting"
 import { COUNTRIES } from "../../../utils/countries"
 import type { useSearchApps } from "../hooks/useSearchApps"
-import { MAX_SKELETON_COUNT, TV_SEARCH_ENTITY, type SearchEntity } from "../model/searchModel"
+import { MAX_SKELETON_COUNT } from "../model/searchModel"
+import { TV_SEARCH_ENTITY, type SearchEntity } from "../../../types/appStore"
 import { tr } from "../../../localization"
 
 const platforms: { entity: SearchEntity; label: string; icon: string; shortLabel?: string }[] = [
   { entity: "software", label: "iPhone", icon: "iphone" },
   { entity: "iPadSoftware", label: "iPad", icon: "ipad" },
-  { entity: "desktopSoftware", label: "Mac", icon: "macbook" },
+  { entity: "macSoftware", label: "Mac", icon: "macbook" },
   { entity: TV_SEARCH_ENTITY, label: "Apple TV + iPhone", icon: "appletv", shortLabel: "Apple TV" },
 ]
 const counts = Array.from({ length: MAX_SKELETON_COUNT / 5 + 1 }, (_, index) => index * 5)

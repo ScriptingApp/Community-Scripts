@@ -15,6 +15,7 @@ import type { TestFlightEnvironment } from "../../../types/TestFlightEnvironment
 
 const rowStaggerMs = 50
 const staggeredRows = 10
+const feedbackFrame = { maxWidth: "infinity", minHeight: 104 } as const
 
 type CardActions = {
   onOpenHistory: (account: string, app: TestFlightApp) => void
@@ -64,10 +65,11 @@ function TestFlightCatalogCard({ row, onOpenHistory, openTitle, installedAccount
   )
 }
 
-export default function TestFlightCatalogList({ rows, term, loadingLabel, motion, onOpenHistory, openTitle, installedAccountValueFormat,
+export default function TestFlightCatalogList({ rows, term, loadingLabel, failure, motion, onOpenHistory, openTitle, installedAccountValueFormat,
   selectedAccount, updateLabel, allTitle, skippedFormat }: CardActions & {
   rows: TestFlightListRow[]; term: string; motion: TestFlightListMotion
   loadingLabel?: string
+  failure?: { message: string; retryTitle: string; retry: () => void }
   selectedAccount?: string
   updateLabel: string
   allTitle: string
@@ -159,8 +161,13 @@ export default function TestFlightCatalogList({ rows, term, loadingLabel, motion
     if (!deferredReveal.current) finishReveals()
   }, [rows, term, loadingLabel, motion])
 
-  const progress = loadingLabel ? <ProgressView title={loadingLabel} progressViewStyle="circular" transition={Transition.opacity()}
-    frame={{ maxWidth: "infinity", minHeight: 104 }} /> : null
+  const feedback = loadingLabel ? <ProgressView title={loadingLabel} progressViewStyle="circular"
+    transition={Transition.opacity()} frame={feedbackFrame} /> : failure ? (
+      <VStack spacing={4} transition={Transition.opacity()} frame={feedbackFrame}>
+        <Text foregroundStyle="secondaryLabel" multilineTextAlignment="center">{failure.message}</Text>
+        <Button title={failure.retryTitle} action={failure.retry} buttonStyle="borderless" frame={{ minWidth: 44, minHeight: 44 }} />
+      </VStack>
+    ) : null
   const [batchPending, setBatchPending] = useState(false)
   const streamAvailable = useRsdStreamAvailable()
   const cards = useMemo(() => new WeakMap<TestFlightListRow, VirtualNode>(),
@@ -200,6 +207,7 @@ export default function TestFlightCatalogList({ rows, term, loadingLabel, motion
     }
     return <Group>{elements}</Group>
   }, [rendered, cards, term, selectedAccount, updateLabel, allTitle, skippedFormat, batchPending, streamAvailable])
-  if (!progress) return list
-  return rows.some(row => row.local && matchesTestFlightListSearch(row, term)) ? <>{list}{progress}</> : progress
+  if (!feedback) return list
+  const hasRows = loadingLabel ? rows.some(row => row.local && matchesTestFlightListSearch(row, term)) : rendered.length > 0
+  return hasRows ? <>{list}{feedback}</> : feedback
 }

@@ -100,7 +100,8 @@ export default function DownloadView({ language }: { language?: AppLanguage } = 
 
   onDownloadShowToast.run = showToast;
   const listReader = useMemo(() => {
-    const labels = { delete: tr("删除"), decrypt: tr("打开解密详情"), exportIPA: tr("导出 IPA") };
+    const labels = { delete: tr("删除"), decrypt: tr("打开解密详情"), exportIPA: tr("导出 IPA"),
+      systemPaused: tr("请在主屏幕继续") };
     const list = (
       <List selection={selectedIds} environments={{ editMode }} listStyle="plain"
         scrollContentBackground="hidden" listRowSpacing={usesPhoneLayout ? 0 : -15} listRowSeparator="hidden"

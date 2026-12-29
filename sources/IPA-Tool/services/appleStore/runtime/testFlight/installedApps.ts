@@ -36,8 +36,11 @@ const readInstalledApp = ({ storeMetadata, bundleId, displayName, name, version,
 
 export const readInstalledTestFlightApps = async (startupSignal?: AbortSignal) => {
   if (Device.isiOSAppOnMac || startupSignal?.aborted) return
-  return (await readInstalledApps(startupSignal))?.flatMap(record => {
+  const scan = await readInstalledApps(startupSignal)
+  if (!scan) return
+  const apps = scan.apps.flatMap(record => {
     const app = readInstalledApp(record)
     return app ? [app] : []
   })
+  return { apps, isCurrent: scan.isCurrent }
 }

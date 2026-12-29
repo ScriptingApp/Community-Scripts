@@ -71,20 +71,22 @@ export default function TestFlightView({ language, preload, motion, onRefreshUpd
   const [history, setHistory] = useState<{ key: number; account: string; app: TestFlightApp }>()
   const historyKey = useRef(0)
   const {
-    accounts, rows: catalogRows, term, signedOut, selectedAccount, selectAccount, selectionPhase, syncAccounts,
+    accounts, rows: catalogRows, term, signedOut, selectedAccount, selectAccount, selectionPhase, selectionError, retrySelection, syncAccounts,
     catalogLoading, refreshAccount, refresh, failedAccounts: catalogErrors, hasSignedInAccounts: hasCatalogAccounts, useCatalogJobs,
   } = useTestFlightCatalog(keyword, preload, motion)
   const selectionProgress = selectionPhase === "login" ? tr("正在登录") : selectionPhase === "catalog" ? tr("正在加载测试 App") : undefined
   const frame = useTestFlightListFrame({
-    rows: catalogRows, selectedAccount, selectionPhase, catalogLoading, failedAccounts: catalogErrors, hasSignedInAccounts: hasCatalogAccounts,
+    rows: catalogRows, selectedAccount, selectionPhase, selectionError, catalogLoading,
+    failedAccounts: catalogErrors, hasSignedInAccounts: hasCatalogAccounts,
   }, updateData, motion)
-  const { rows, failedAccounts, hasSignedInAccounts } = frame
+  const { rows, failedAccounts, hasSignedInAccounts, selectedAccount: displayedAccount, selectionError: displayedError } = frame
   const loadingLabel = frame.selectionPhase === "login" ? tr("正在登录")
     : frame.selectionPhase === "catalog" || frame.catalogLoading ? tr("正在加载测试 App") : undefined
+  const hasFeedback = !!(loadingLabel || displayedError)
   const matchingCount = useMemo(() => term ? rows.filter(row => matchesTestFlightListSearch(row, term)).length : rows.length, [rows, term])
-  const showEmptySearch = !!term && !loadingLabel && !matchingCount
-  const showEmptyCatalog = !term && !loadingLabel && !rows.length && !failedAccounts.length
-  const showCatalogHeader = !term || !!loadingLabel || matchingCount > 0
+  const showEmptySearch = !!term && !hasFeedback && !matchingCount
+  const showEmptyCatalog = !term && !hasFeedback && !rows.length && !failedAccounts.length
+  const showCatalogHeader = !term || hasFeedback || matchingCount > 0
   const refreshingLabel = tr("正在刷新 TestFlight")
   const regionOptions = useMemo(() => fallbackRegions.map(({ code, name }) => ({ code, title: tr(name) })), [language])
 
@@ -100,7 +102,7 @@ export default function TestFlightView({ language, preload, motion, onRefreshUpd
     />
     <Text font="subheadline" fontWeight="semibold" lineLimit={1} layoutPriority={1} accessibilityAddTraits="isHeader">
       {tr("测试 App")}</Text>
-    {!loadingLabel ? <GlassBadge style={headerBadgeStyle}>
+    {!hasFeedback ? <GlassBadge style={headerBadgeStyle}>
       <Text font="footnote" fontWeight="medium" foregroundStyle={headerBadgeTint} accessibilityLabel={tr("{0} 个测试 App", matchingCount)}>
         {matchingCount}
       </Text>
@@ -166,9 +168,12 @@ export default function TestFlightView({ language, preload, motion, onRefreshUpd
               <TestFlightCatalogRetry accounts={failedAccounts} useCatalogJobs={useCatalogJobs}
                 title={tr("无法加载 TestFlight，请重试")} onRetry={refreshAccount} />
             ) : null}
-            <TestFlightCatalogList key={frame.selectedAccount ?? ""} rows={rows} term={term} motion={motion}
+            <TestFlightCatalogList key={displayedAccount ?? ""} rows={rows} term={term} motion={motion}
               loadingLabel={loadingLabel} onOpenHistory={openHistory} openTitle={tr("打开")}
-              selectedAccount={frame.selectedAccount} updateLabel={tr("可更新 {0} 项")} allTitle={tr("全部更新")}
+              failure={displayedAccount && displayedError ? {
+                message: displayedError, retryTitle: tr("重试"), retry: () => retrySelection(displayedAccount),
+              } : undefined}
+              selectedAccount={displayedAccount} updateLabel={tr("可更新 {0} 项")} allTitle={tr("全部更新")}
               skippedFormat={tr("{0} 项未加入更新队列，请检查对应账号或在下载页处理现有任务。")}
               installedAccountValueFormat={tr("{0}，安装账号 {1}")} />
           </LazyVStack>

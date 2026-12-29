@@ -246,8 +246,10 @@ export const makeAppIconBackgroundGradient = (dominantColor: RGBAColor) => ({
 
 export function AppIconAccentBackground({
   colors,
+  showsOutline = true,
 }: {
   colors: RGBAColor[] | RGBAColor;
+  showsOutline?: boolean;
 }) {
   const dominantColor = pickAppIconBackgroundColor(colors);
   if (!dominantColor) return null;
@@ -262,18 +264,20 @@ export function AppIconAccentBackground({
         frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
         clipShape={rowGlassShape}
       />
-      <RoundedRectangle
-        cornerRadius={20}
-        fill="clear"
-        frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
-        stroke={{
-          shapeStyle: {
-            light: "rgba(0,0,0,0.16)",
-            dark: "rgba(255,255,255,0.42)",
-          },
-          strokeStyle: { lineWidth: 0.35 },
-        }}
-      />
+      {showsOutline && (
+        <RoundedRectangle
+          cornerRadius={20}
+          fill="clear"
+          frame={{ maxWidth: "infinity", maxHeight: "infinity" }}
+          stroke={{
+            shapeStyle: {
+              light: "rgba(0,0,0,0.16)",
+              dark: "rgba(255,255,255,0.42)",
+            },
+            strokeStyle: { lineWidth: 0.35 },
+          }}
+        />
+      )}
     </ZStack>
   );
 }

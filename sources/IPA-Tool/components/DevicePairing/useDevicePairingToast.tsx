@@ -23,7 +23,7 @@ export const useDevicePairingToast = (): CommonViewProps["toast"] => {
     content: presented ? (
       <VStack frame={{ maxWidth: 320 }}>
         <DevicePairingCard
-          frostedBackdrop
+          presentation="toast"
           copy={{ ...devicePairingCopy(), description: tr("配对或导入后即可使用系统安装。") }}
           onPaired={dismiss}
           trailingAction={<Button buttonStyle="plain" accessibilityLabel={tr("关闭")} action={dismiss}>

@@ -18,10 +18,12 @@ class AfcClient:
         self.sequence = 0
 
     @classmethod
-    async def connect(cls, connect):
+    async def connect(cls, connect, *, checkin=True):
         async with asyncio.timeout(REQUEST_TIMEOUT):
             flow = await connect()
             client = cls(flow)
+            if not checkin:
+                return client
             try:
                 body = plistlib.dumps({"Label": "IPA-Tool", "ProtocolVersion": "2", "Request": "RSDCheckin"})
                 await flow.write(struct.pack("!I", len(body)) + body)

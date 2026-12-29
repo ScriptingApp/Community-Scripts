@@ -98,7 +98,7 @@ def local_hostname():
     return name + "." if name.lower().endswith(".local") else name + ".local."
 
 
-def wifi_address():
+def local_addresses():
     class Interfaces(ctypes.Structure):
         pass
 
@@ -113,35 +113,39 @@ def wifi_address():
     libc.freeifaddrs.argtypes = [ctypes.POINTER(Interfaces)]
     head = ctypes.POINTER(Interfaces)()
     if libc.getifaddrs(ctypes.byref(head)):
-        return None
+        return []
     try:
         current = head
+        addresses = []
         while current:
             interface = current.contents
-            eligible = interface.name == b"en0" and interface.flags & 1 and interface.address
+            eligible = interface.flags & 1 and not interface.flags & 8 and interface.address
             address = ctypes.string_at(interface.address, 8) if eligible else None
-            if address and address[1] == socket.AF_INET:
-                return socket.inet_ntoa(address[4:8])
+            if address and address[1] == socket.AF_INET and address[4] not in (0, 127):
+                addresses.append(socket.inet_ntoa(address[4:8]))
             current = interface.next
-        return None
+        return list(dict.fromkeys(addresses))
     finally:
         libc.freeifaddrs(head)
 
 
-async def send_packet(udp, packet, wifi):
+async def send_packet(udp, packet):
     loop = asyncio.get_running_loop()
     await loop.sock_sendto(udp, packet, MULTICAST)
-    if not wifi:
-        return
+    for address in local_addresses():
+        await send_local(udp, packet, address)
+
+
+async def send_local(udp, packet, address):
+    loop = asyncio.get_running_loop()
     try:
-        await loop.sock_sendto(udp, packet, (wifi, 5353))
+        await loop.sock_sendto(udp, packet, (address, 5353))
     except OSError:
         pass
 
 
 async def publish(control, config, events):
     hostname = local_hostname()
-    wifi = wifi_address()
     packet = announcement(config["identifier"], hostname, config["port"], config["txt"])
     goodbye = announcement(config["identifier"], hostname, config["port"], config["txt"], ttl=0)
     names = {SERVICE, f'{config["identifier"]}.{SERVICE}'.lower(), hostname.lower()}
@@ -155,12 +159,12 @@ async def publish(control, config, events):
         udp.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_TTL, 255)
         udp.setsockopt(socket.IPPROTO_IP, socket.IP_MULTICAST_LOOP, 1)
         udp.setblocking(False)
-        await send_packet(udp, packet, wifi)
+        await send_packet(udp, packet)
         events.put_nowait("ready")
         tasks = [
             asyncio.create_task(control.read(1)),
             asyncio.create_task(answer_queries(udp, names, packet)),
-            asyncio.create_task(repeat_announcement(udp, packet, wifi)),
+            asyncio.create_task(repeat_announcement(udp, packet)),
         ]
         try:
             done, _ = await asyncio.wait(tasks, timeout=180, return_when=asyncio.FIRST_COMPLETED)
@@ -170,12 +174,12 @@ async def publish(control, config, events):
             for task in tasks:
                 task.cancel()
             await asyncio.gather(*tasks, return_exceptions=True)
-            await withdraw(udp, goodbye, wifi)
+            await withdraw(udp, goodbye)
 
 
-async def withdraw(udp, goodbye, wifi):
+async def withdraw(udp, goodbye):
     try:
-        await send_packet(udp, goodbye, wifi)
+        await send_packet(udp, goodbye)
     except OSError:
         pass
 
@@ -199,10 +203,10 @@ async def answer_queries(udp, names, packet):
             await loop.sock_sendto(udp, packet, sender)
 
 
-async def repeat_announcement(udp, packet, wifi):
+async def repeat_announcement(udp, packet):
     while True:
         await asyncio.sleep(2)
-        await send_packet(udp, packet, wifi)
+        await send_packet(udp, packet)
 
 
 async def send_events(writer, events, token):

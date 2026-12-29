@@ -1,6 +1,6 @@
 import { Button, HStack, Image, Path } from "scripting"
 import type { MergedItem } from "../hooks/useDownloadItems"
-import { toggleDownloadItems } from "../../../services/downloadService"
+import { canStartDownloadItem, toggleDownloadItems } from "../../../services/downloadService"
 import { AppConfig } from "../../../constants/AppConfig"
 import { notifyAppsFilesChanged } from "../../../utils/appsFilesStore"
 import CloseButton from "../../../components/CloseButton"
@@ -44,6 +44,7 @@ const importIPAFiles = async () => {
 export const downloadToolbar = ({ editing, selected, allSelected, setEditing, toggleSelection, deleteSelected }: Props) => {
   const count = selected.length
   const action = selected.some(item => item.status === "downloading" || item.status === "queued") ? "pause" : "start"
+  const canToggle = action === "pause" || selected.some(canStartDownloadItem)
   return {
     cancellationAction: !editing ? <CloseButton /> :
       count ?
@@ -52,8 +53,10 @@ export const downloadToolbar = ({ editing, selected, allSelected, setEditing, to
             title=""
             contentTransition="symbolEffect"
             systemImage={action === "pause" ? "stop" : "play"}
+            disabled={!canToggle}
             accessibilityLabel={action === "pause" ? tr("暂停选中的下载") : tr("开始选中的下载")}
             action={() => {
+              if (!canToggle) return
               toggleDownloadItems(selected, action)
               return setEditing(false)
             }}

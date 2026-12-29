@@ -2,7 +2,7 @@ import type { AbortSignal } from "scripting";
 import { AppConfig, defaultConfig } from "../../constants/AppConfig";
 import { withRSDInstallation, type RunRSDInstallation } from "./deviceInstall";
 import type { LocalInstallPackage } from "../rsd";
-import { tr } from "../../localization"
+import { tr } from "../../localization";
 
 export { onNativeInstallComplete } from "./events";
 export type { InstallProgress, RunRSDInstallation } from "./deviceInstall";
@@ -14,7 +14,7 @@ type InstallItem = LocalInstallPackage & {
   fileName: string;
 };
 
-function openManifest(item: InstallItem) {
+const openManifest = (item: InstallItem) => {
   const meta = encodeURIComponent(
     `name=${item.name}&bundleId=${item.bundleId}&displayVersion=${item.displayVersion}&fileName=${item.fileName}`
   );
@@ -23,7 +23,7 @@ function openManifest(item: InstallItem) {
   return Safari.openURL(
     `itms-services://?action=download-manifest&url=${plistServer}?${meta}`
   );
-}
+};
 
 export const installApp = async (
   item: InstallItem,

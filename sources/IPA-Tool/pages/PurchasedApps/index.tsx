@@ -11,6 +11,7 @@ import PurchasedAppCard from "./components/PurchasedAppCard"
 import PurchasedAppsList from "./components/PurchasedAppsList"
 import PurchasedAppsStateView from "./components/PurchasedAppsStateView"
 import PurchasedDateMenu from "./components/PurchasedDateMenu"
+import PurchasedCommerceProgress from "./components/PurchasedCommerceProgress"
 import { usePurchaseHistory } from "./hooks/usePurchaseHistory"
 import { usePurchasedAppsSearch } from "./hooks/usePurchasedAppsSearch"
 import { usePurchasedAppsVisibility } from "./hooks/usePurchasedAppsVisibility"
@@ -86,6 +87,10 @@ export default function PurchasedAppsView({ language }: { language?: AppLanguage
       <ZStack
         navigationTitle={tr("已购APP")}
         toolbarTitleDisplayMode="automatic"
+        overlay={{
+          alignment: "bottom",
+          content: <PurchasedCommerceProgress owner={history.progressOwner} label={tr("正在同步历史购买")} />,
+        }}
         sheet={versionSheet}
         toolbar={{
           topBarLeading: <CloseButton />,

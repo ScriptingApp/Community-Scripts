@@ -1,5 +1,13 @@
 import type { PlistValue } from "../../utils/plist"
 
+export type OwnedAppRecord = {
+  id: string
+  bundleID: string
+  name: string
+  version: string
+  purchaseDate?: Date
+}
+
 export type AppleAppInfoSong = {
   songId: string | number
   URL: string

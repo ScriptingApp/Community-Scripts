@@ -2,15 +2,15 @@ import type { AbortSignal } from "scripting"
 import type { RSDConnection } from "../../transport/connection"
 import { bounded, readExact } from "../../transport/stream"
 
-const start = Uint8Array.of(1)
-const startTestFlight = Uint8Array.of(4)
+const start = 1
+const startTestFlight = 4
+const compactUploadFlag = 0x80
 const remove = Uint8Array.of(2)
 const retain = Uint8Array.of(3)
 const progressTimeout = 30_000
 const cleanupTimeout = 8_000
 const decoder = new TextDecoder()
 
-export const afcService = "com.apple.afc.shim.remote"
 export type AfcUploadProgress = { transferred: number; total: number; bytesPerSecond?: number }
 
 type AfcUploadMetrics = {
@@ -18,6 +18,7 @@ type AfcUploadMetrics = {
   firstAckSeconds: number
   inspectionSeconds?: number
   mode: "raw" | "lzfse"
+  transport: "rsd" | "classic-afc"
   connections: number
   alternateConnections: number
   alternateError?: string
@@ -28,18 +29,12 @@ type AfcUploadMetrics = {
 export class AfcUpload {
   private closing?: Promise<void>
 
-  private constructor(private readonly connection: RSDConnection) {}
+  constructor(private readonly connection: RSDConnection) {}
 
-  static async prepare(connection: RSDConnection, signal: AbortSignal) {
-    const upload = new AfcUpload(connection)
-    try {
-      const reply = await bounded(upload.readEvent(), 15_000, signal)
-      if (reply.ready !== true) throw new Error(reply.error ?? "AFC_UPLOAD_NOT_READY")
-      return upload
-    } catch (error) {
-      await upload.close()
-      throw error
-    }
+  async waitUntilReady(signal: AbortSignal) {
+    signal.throwIfAborted()
+    const reply = await bounded(this.readEvent(), 15_000, signal)
+    if (reply.ready !== true) throw new Error(reply.error ?? "AFC_UPLOAD_NOT_READY")
   }
 
   private async readEvent() {
@@ -56,7 +51,7 @@ export class AfcUpload {
 
   async run(
     testFlight: boolean, signal: AbortSignal, progress: (value: AfcUploadProgress) => void,
-    cleanup: (error: Error) => void,
+    cleanup: (error: Error) => void, compact = false,
   ) {
     signal.throwIfAborted()
     let cancelling: Promise<void> | undefined
@@ -66,7 +61,8 @@ export class AfcUpload {
     }
     signal.addEventListener("abort", cancel)
     try {
-      await bounded(this.connection.write(testFlight ? startTestFlight : start), progressTimeout)
+      const mode = (testFlight ? startTestFlight : start) | (compact ? compactUploadFlag : 0)
+      await bounded(this.connection.write(Uint8Array.of(mode)), progressTimeout)
       progress({ transferred: 0, total: 0 })
       let transferred = 0
       let expectedTotal: number | undefined

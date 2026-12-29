@@ -33,6 +33,11 @@ export const downloadManager = new DownloadManager(AppConfig.download);
 const removingTasks = new Map<string, number>();
 const finishingDownloads = new Map<string, Promise<void>>();
 const taskKey = (item: DownloadListActionItem) => item.taskKey ?? item.appId;
+const resumableStatuses = new Set(["queued", "cancelled", "failed", "interrupted", "paused"]);
+export const canStartDownloadItem = (item: DownloadListActionItem) =>
+  item.source === "task" && resumableStatuses.has(item.status);
+const canRetryStoreFinalization = (down: DownloadTaskDown, transferStatus?: DownloadStatus, status?: DownloadStatus) =>
+  !down.tf && down.installMode !== "stream" && transferStatus === "completed" && status === "failed";
 export const assertDownloadTaskAvailable = (id: string) => {
   if (removingTasks.has(id))
     throw new Error(tr("下载任务正在清理，请稍后重试"));
@@ -40,6 +45,32 @@ export const assertDownloadTaskAvailable = (id: string) => {
 
 const clearFinishedMaterials = (down: DownloadTaskDown) => removeTaskMaterials(down)
   .catch(error => console.log(tr("清理下载材料失败：{0}", String(error))));
+
+const finishDownloadedPackage = async (id: string, down: DownloadTaskDown, task: DownloadTask,
+  authorization?: StoreAuthorization,
+) => {
+  try {
+    const completion = Promise.resolve().then(async () => {
+      if (!down.tf) await authorizeApp(down, authorization ?? await loadStoreAuthorization(down));
+      await clearFinishedMaterials(down);
+    });
+    finishingDownloads.set(id, completion);
+    await completion;
+    if (removingTasks.has(id)) return;
+    sendNotification("downloadSuccess", tr("{0} 下载完成 ✅", task.name.replace("zip", "ipa")));
+    setAppStatus(id, "completed", undefined, down.tf ? down : undefined);
+    if (down.tf) notifyAppsFilesChanged();
+    else invalidateStartupDownloadDirectory();
+    downloadManager.releaseTask(task);
+  } catch (error) {
+    if (removingTasks.has(id)) return;
+    const errorMessage = tr("签名失败：{0}", displayError(error));
+    sendNotification("downloadFailed", `${errorMessage} ❌`);
+    setAppStatus(id, "failed", errorMessage, down.tf ? down : undefined);
+  } finally {
+    finishingDownloads.delete(id);
+  }
+};
 
 onConfigChange((_, value) => {
   downloadManager.updateLimits(value);
@@ -56,6 +87,10 @@ export const startDownload = (
   if (task?.status === "deleted" && !isRun) return task;
   if (task?.status === "deleted") throw new Error(tr("下载任务正在清理，请稍后重试"));
   if (task && finishingDownloads.has(id)) return task;
+  if (isRun && task?.status === "completed" && canRetryStoreFinalization(down, task.status, getAppState(id).status)) {
+    void finishDownloadedPackage(id, down, task);
+    return task;
+  }
   if (task) return task.start(isRun);
   let storeAuthorization: StoreAuthorization | undefined;
   const stream = down.installMode === "stream";
@@ -78,23 +113,7 @@ export const startDownload = (
       downloadManager.releaseTask(task);
       return;
     }
-    try {
-      const completion = (down.tf ? Promise.resolve() : authorizeApp(down, storeAuthorization))
-        .then(() => clearFinishedMaterials(down));
-      finishingDownloads.set(id, completion);
-      await completion.finally(() => finishingDownloads.delete(id));
-      if (removingTasks.has(id)) return;
-      sendNotification("downloadSuccess", tr("{0} 下载完成 ✅", task.name.replace("zip", "ipa")));
-      setAppStatus(id, "completed", undefined, down.tf ? down : undefined);
-      if (down.tf) notifyAppsFilesChanged();
-      else invalidateStartupDownloadDirectory();
-      downloadManager.releaseTask(task);
-    } catch (e) {
-      if (removingTasks.has(id)) return;
-      const errorMessage = tr("签名失败：{0}", displayError(e));
-      sendNotification("downloadFailed", `${errorMessage} ❌`);
-      setAppStatus(id, "failed", errorMessage, down.tf ? down : undefined);
-    }
+    await finishDownloadedPackage(id, down, task, storeAuthorization);
   };
 
   const created = downloadManager.createTask({
@@ -305,10 +324,14 @@ export const toggleDownloadItems = (
     }
 
     if (action === "start") {
-      const task = getAppState(taskKey(item));
-      if (task.down && /queued|cancelled|failed|interrupted|paused/.test(item.status)) {
-        startDownload(taskKey(item), task.down);
-      }
+      const id = taskKey(item);
+      const task = getAppState(id);
+      const transferStatus = downloadManager.findTaskById(id)?.status;
+      const currentStatus = transferStatus ?? task.status;
+      if (!task.down || !canStartDownloadItem(item)) continue;
+      if ((currentStatus && resumableStatuses.has(currentStatus)) ||
+          canRetryStoreFinalization(task.down, transferStatus, task.status))
+        startDownload(id, task.down);
     }
   }
 };

@@ -2,10 +2,9 @@ import { AbortController, type AbortSignal } from "scripting"
 import type { RSDConnection } from "../../transport/connection"
 import { checkIn } from "../wire/plist"
 
-export const homeInstallService = "com.apple.syslog_relay.shim.remote"
 const controlMessage = /(?:^|\s)installcoordinationd(?:\{[^}\r\n]*\})?\[\d+\][^:\r\n]*:\s+-\[IXSClientConnection _remote_setIsPaused:forCoordinatorForAppWithIdentity:completion:\]: Setting isPaused to ([YN]) for \[([^/\r\n]+)\/[^\r\n]*\] requested by SpringBoard \(pid \d+\)\s*$/
 
-export const createHomeInstallControl = (bundleId: string) => {
+export const createHomeInstallControl = (bundleId: string, onPauseChanged?: (paused: boolean) => void) => {
   const controller = new AbortController()
   const { signal } = controller
   let paused = false
@@ -19,10 +18,12 @@ export const createHomeInstallControl = (bundleId: string) => {
     if (!match || match[2] !== bundleId || paused === (match[1] === "Y")) return
     paused = match[1] === "Y"
     wake()
+    onPauseChanged?.(paused)
   }
   return {
     signal,
     receive,
+    isPaused: () => paused,
     fail: (cause: unknown) => {
       controller.abort(cause ?? new Error("IC_HOME_CONTROL_LOST"))
       wake()

@@ -1,4 +1,5 @@
 import asyncio
+from collections import deque
 from functools import partial
 from contextlib import suppress
 import hashlib
@@ -9,15 +10,16 @@ import secrets
 import struct
 import time
 
-from ..tunnel.session import Tunnel
+from ..tunnel.classic import ClassicTunnel
+from ..paths import direct, wireless
 
 
 HEADER = struct.Struct("!BI")
 MAX_DATA = 256 * 1024
 MAX_BATCH_FRAMES = 8
-CONTROL_LIMIT = 8192
+CONTROL_LIMIT = 128 * 1024
 ENDPOINT_SECONDS = 20
-READY, DATA, ACK, END, ERROR, CONTINUATION, BUFFERED_DATA = range(7)
+READY, DATA, ACK, END, ERROR, CONTINUATION, BUFFERED_DATA, TRACKED_DATA, DELIVERED = range(9)
 CLIENT_PROOF = b"IPA-Tool/RSD/1/client"
 SERVER_PROOF = b"IPA-Tool/RSD/1/server"
 
@@ -48,7 +50,7 @@ async def read_write_batch(reader):
     chunks = []
     for _ in range(MAX_BATCH_FRAMES):
         kind, length = HEADER.unpack(await reader.readexactly(HEADER.size))
-        if kind not in (DATA, CONTINUATION, BUFFERED_DATA) or not 0 < length <= MAX_DATA:
+        if kind not in (DATA, CONTINUATION, BUFFERED_DATA, TRACKED_DATA) or not 0 < length <= MAX_DATA:
             raise ValueError("BRIDGE_DATA_SIZE")
         data = await reader.readexactly(length)
         if kind != CONTINUATION and not chunks:
@@ -72,6 +74,16 @@ async def close(writer):
         await asyncio.wait_for(writer.wait_closed(), 1)
     except (OSError, TimeoutError):
         pass
+
+
+async def cancel_invocation(invocation):
+    invocation.cancel()
+    settled = asyncio.gather(invocation, return_exceptions=True)
+    try:
+        await asyncio.shield(settled)
+    except asyncio.CancelledError:
+        await settled
+        raise
 
 
 class BridgeProtocol(asyncio.StreamReaderProtocol):
@@ -113,9 +125,12 @@ class OperationChannel:
 
 
 class Worker:
-    def __init__(self, tunnel, operations):
+    def __init__(self, tunnel, operations, routes):
         self.tunnel = tunnel
         self.operations = operations
+        self.backends = {route["service"]: route["backend"] for route in routes.values()}
+        if len(self.backends) != len(routes) or any(backend not in ("classic", "rsd") for backend in self.backends.values()):
+            raise ValueError("RSD_TRANSPORT_INVALID_ROUTE")
         self.services = {}
         self.endpoints = {}
         self.clients = set()
@@ -133,21 +148,30 @@ class Worker:
                 or type(services) is not dict or not services or len(services) > 64):
             raise ValueError("RSD_TRANSPORT_SERVICE_TABLE")
         for name, port in services.items():
-            if not name.startswith("com.apple.") or type(port) is not int or not 0 < port <= 65535:
+            if self.backends.get(name) != "rsd" or type(port) is not int or not 0 < port <= 65535:
                 raise ValueError("RSD_TRANSPORT_SERVICE_TABLE")
         current.update(services)
 
-    def service_port(self, service):
-        if type(service) is not str or service not in self.services:
+    def require_service(self, service, *, rsd_only=False):
+        backend = self.backends.get(service) if isinstance(service, str) else None
+        if backend == "rsd" and service in self.services:
+            return backend
+        if backend != "classic" or rsd_only:
             raise ValueError("RSD_SERVICE_UNAVAILABLE")
-        return self.services[service]
+        if not callable(getattr(self.tunnel, "open_local_service", None)):
+            raise ValueError("RSD_TRANSPORT_INVALID_OPERATION")
+        return backend
 
-    async def open_rsd_service(self, service):
-        return await self.tunnel.open(self.service_port(service))
+    async def open_service(self, service, *, rsd_only=False):
+        if self.require_service(service, rsd_only=rsd_only) == "classic":
+            return await self.tunnel.open_local_service(service)
+        return await self.tunnel.open(self.services[service])
 
     def attach_route(self, request):
         if self.alternate is not None:
             raise ValueError("RSD_TRANSPORT_ROUTE_BUSY")
+        if "classic" in request:
+            raise ValueError("RSD_TRANSPORT_INVALID_ROUTE")
         host, port, psk = (request.get(field) for field in ("host", "port", "psk"))
         if (not isinstance(host, str) or not 0 < len(host) <= 45 or "%" in host or
                 type(port) is not int or not 0 < port <= 65535 or not isinstance(psk, str) or len(psk) != 64):
@@ -156,7 +180,7 @@ class Worker:
         key = bytes.fromhex(psk)
         if len(key) != 32:
             raise ValueError("RSD_TRANSPORT_INVALID_ROUTE")
-        self.alternate = asyncio.create_task(Tunnel.connect(address, port, key))
+        self.alternate = asyncio.create_task(wireless.connect_remote_tunnel(address, port, key))
 
     async def detach_route(self):
         self.alternate_services.clear()
@@ -189,14 +213,13 @@ class Worker:
         if operation not in ("service", "invoke"):
             raise ValueError("RSD_TRANSPORT_INVALID_OPERATION")
         service = request.get("service")
-        self.service_port(service)
+        if operation == "invoke" and (not isinstance(service, str) or service not in self.operations):
+            raise ValueError("RSD_TRANSPORT_INVALID_OPERATION")
+        self.require_service(service, rsd_only=operation == "service")
         if operation == "service":
             return
-        if service not in self.operations:
-            raise ValueError("RSD_TRANSPORT_INVALID_OPERATION")
         payload = request.get("input")
-        if (type(payload) is not str or not 0 < len(payload) <= 2048
-                or ("compact" in request and request["compact"] is not True)):
+        if type(payload) is not str or not 0 < len(payload) <= 2048 or set(request) - {"operation", "service", "input"}:
             raise ValueError("RSD_TRANSPORT_INVALID_OPERATION_INPUT")
 
     def endpoint_for(self, request):
@@ -209,23 +232,30 @@ class Worker:
         self.endpoints[hashlib.sha256(token).digest()] = (request, now + ENDPOINT_SECONDS, token)
         return token.hex()
 
-    async def invoke(self, request, reader, writer):
-        service = request["service"]
-
-        async def connect():
-            return await self.open_rsd_service(service)
-
+    def alternate_connector(self, service):
         port = self.alternate_services.get(service)
-        await self.operations[service](
+        return None if port is None else partial(self.open_alternate, port)
+
+    async def invoke(self, request, reader, writer, disconnected):
+        service = request["service"]
+        operation = self.operations[service]
+        connect = partial(self.open_service, service)
+        invocation = asyncio.create_task(operation(
             OperationChannel(reader, writer), connect, request["input"],
-            connect_alternate=None if port is None else partial(self.open_alternate, port),
-            compact=request.get("compact") is True,
-        )
-        await frame(writer, END)
+            get_alternate=partial(self.alternate_connector, service),
+        ))
+        try:
+            done, _ = await asyncio.wait((invocation, disconnected), return_when=asyncio.FIRST_COMPLETED)
+            if invocation in done:
+                invocation.result()
+            if not disconnected.done():
+                await frame(writer, END)
+        finally:
+            await cancel_invocation(invocation)
 
     async def open_endpoint(self, request):
         if request["operation"] != "discovery":
-            return await self.open_rsd_service(request["service"])
+            return await self.open_service(request["service"], rsd_only=True)
         if request.get("alternate") is True:
             return await self.open_alternate()
         return await self.tunnel.open(self.tunnel.rsd)
@@ -241,6 +271,18 @@ class Worker:
         pumps = []
         reset = True
         authenticated = False
+        deliveries = deque()
+        delivery_slots = asyncio.Semaphore(MAX_BATCH_FRAMES)
+        delivery_pending = asyncio.Event()
+
+        def publish_deliveries():
+            while deliveries and flow.delivery_confirmed(deliveries[0]):
+                writer.write(HEADER.pack(DELIVERED, 0))
+                deliveries.popleft()
+                delivery_slots.release()
+            if not deliveries:
+                delivery_pending.clear()
+
         try:
             handshake = await asyncio.wait_for(reader.readexactly(80), 2)
             endpoint_id, nonce, proof = handshake[:32], handshake[32:48], handshake[48:]
@@ -255,7 +297,7 @@ class Worker:
             operation = request["operation"]
             if operation == "invoke":
                 await frame(writer, READY, hmac.digest(token, SERVER_PROOF + nonce, "sha256"))
-                await self.invoke(request, reader, writer)
+                await self.invoke(request, reader, writer, disconnected)
                 return
 
             opening = asyncio.create_task(self.open_endpoint(request))
@@ -268,30 +310,44 @@ class Worker:
                 return
             await frame(writer, READY, hmac.digest(token, SERVER_PROOF + nonce, "sha256"))
 
+            async def report_delivery():
+                while True:
+                    await delivery_pending.wait()
+                    await flow.confirm_delivery(deliveries[0])
+                    publish_deliveries()
+                    await writer.drain()
+
             async def send_to_service():
                 while True:
                     kind, data = await read_write_batch(reader)
-                    if kind == BUFFERED_DATA:
-                        await flow.buffer(data)
-                    else:
-                        await flow.write(data)
-                    await frame(writer, ACK)
+                    if kind == TRACKED_DATA:
+                        await delivery_slots.acquire()
+                    end = await (flow.write(data) if kind == DATA else flow.buffer(data))
+                    writer.write(HEADER.pack(ACK, 0))
+                    if kind == TRACKED_DATA:
+                        deliveries.append(end)
+                        delivery_pending.set()
+                    publish_deliveries()
+                    await writer.drain()
 
             async def send_to_client():
                 while data := await flow.read():
                     await frame(writer, DATA, data)
+                publish_deliveries()
                 await frame(writer, END)
 
-            pumps = [asyncio.create_task(send_to_service()), asyncio.create_task(send_to_client())]
+            pumps = [asyncio.create_task(send_to_service()), asyncio.create_task(send_to_client()),
+                     asyncio.create_task(report_delivery())]
             done, _ = await asyncio.wait([*pumps, disconnected], return_when=asyncio.FIRST_COMPLETED)
             for completed in done:
                 completed.result()
             reset = disconnected in done
-        except (asyncio.IncompleteReadError, ConnectionResetError):
+        except asyncio.IncompleteReadError:
             pass
         except (OSError, TimeoutError, ValueError):
             if authenticated:
                 with suppress(OSError):
+                    publish_deliveries()
                     await frame(writer, ERROR)
         finally:
             for pump in pumps:
@@ -305,12 +361,12 @@ class Worker:
             await close(writer)
 
 
-async def tunnel_connected(connecting, writer):
+async def tunnel_connected(connecting, writer, selection):
     try:
         connecting.result()
     except (OSError, TimeoutError, RuntimeError, ValueError, TypeError, KeyError, ImportError, EOFError) as error:
         code = error_code(error)
-        if code in ("RSD_CTYPES_SOCKET", "RSD_CTYPES_TCP_TIMEOUT"):
+        if code in ("RSD_CTYPES_SOCKET", "RSD_CTYPES_TCP_TIMEOUT", "RSD_DIRECT_TCP_UNREACHABLE"):
             stage = "tcp"
         elif code.startswith("RSD_CTYPES_") and code not in (
             "RSD_CTYPES_ACCELERATE_UNAVAILABLE", "RSD_CTYPES_CHECKSUM_MISMATCH",
@@ -319,7 +375,7 @@ async def tunnel_connected(connecting, writer):
         else:
             stage = "tunnel-handshake"
         cause = error.__cause__ or error
-        await write_json(writer, {"error": code, "stage": stage, "errno": getattr(cause, "errno", None)})
+        await write_json(writer, {"error": code, "stage": stage, "errno": getattr(cause, "errno", None), **selection})
         return False
     return True
 
@@ -333,10 +389,19 @@ async def main(bootstrap, operations_for):
     try:
         await write_json(writer, {"token": bootstrap["token"]})
         settings = await asyncio.wait_for(read_json(reader), 3)
+        selection = {}
 
         async def connect_tunnel():
             nonlocal tunnel
-            tunnel = await Tunnel.connect(settings["host"], settings["port"], bytes.fromhex(settings.pop("psk")))
+            if "classic" not in settings:
+                tunnel = await wireless.connect_remote_tunnel(settings["host"], settings["port"],
+                                                              bytes.fromhex(settings.pop("psk")))
+                return
+            path = settings.get("path")
+            if type(path) is not dict or path.get("kind") != "direct":
+                raise ValueError("RSD_TRANSPORT_INVALID_ROUTE")
+            tunnel = await ClassicTunnel.connect(settings.pop("classic"), path, direct,
+                                                 lambda index: selection.update(directCandidate=index))
 
         connecting = asyncio.create_task(connect_tunnel())
         owner_activity = asyncio.create_task(reader.read(1))
@@ -346,9 +411,10 @@ async def main(bootstrap, operations_for):
             return
         owner_activity.cancel()
         await asyncio.gather(owner_activity, return_exceptions=True)
-        if not await tunnel_connected(connecting, writer):
+        if not await tunnel_connected(connecting, writer, selection):
             return
-        worker = Worker(tunnel, operations_for(settings["options"]))
+        routes = settings["routes"]
+        worker = Worker(tunnel, operations_for(settings["options"], routes), routes)
         server = await worker.listen()
 
         async def control():
@@ -374,7 +440,7 @@ async def main(bootstrap, operations_for):
 
         ready = {
             "port": server.sockets[0].getsockname()[1], "preferredWriteSize": tunnel.preferred_write_size,
-            "tls": tunnel.writer.tls_info(),
+            "tls": tunnel.tls_info(), **selection,
         }
         await write_json(writer, ready)
         jobs = [asyncio.create_task(control())]

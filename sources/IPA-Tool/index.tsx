@@ -3,6 +3,7 @@ import "./polyfill"
 import type { LaunchRequest } from "./hooks/useLaunchAction"
 import { initServerManager } from "./services/server"
 import { closeRsd } from "./services/rsd"
+import { closeAuthRuntime } from "./web-sap-signer/runtime"
 import TabViewApp from "./pages"
 
 const readLaunchRequest = (): LaunchRequest | undefined => {
@@ -29,6 +30,10 @@ Navigation.present({
   element: <App />,
   modalPresentationStyle: "overFullScreen"
 }).finally(async () => {
-  await closeRsd()
-  Script.exit()
+  try {
+    closeAuthRuntime()
+    await closeRsd()
+  } finally {
+    Script.exit()
+  }
 })

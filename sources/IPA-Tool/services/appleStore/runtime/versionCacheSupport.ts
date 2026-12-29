@@ -28,14 +28,12 @@ type VersionCacheRow = {
 type VersionCacheRepositoryOptions = {
   tableName: string
   invalidVersionMessage: () => string
-  includeClear?: boolean
 }
 
 /** 创建使用独立数据表的版本缓存仓库。 */
 export const createVersionCacheRepository = ({
   tableName,
   invalidVersionMessage,
-  includeClear = false,
 }: VersionCacheRepositoryOptions) => {
   const maxRows = 100
   let initPromise: Promise<void> | null = null
@@ -77,7 +75,7 @@ export const createVersionCacheRepository = ({
     }
   }
 
-  const repository = {
+  return {
     init,
 
     async get(appId: string | number) {
@@ -109,16 +107,4 @@ export const createVersionCacheRepository = ({
       await pruneCacheTable(tableName, maxRows)
     },
   }
-
-  if (includeClear) {
-    Object.assign(repository, {
-      async clear() {
-        await init()
-        const db = await getDB()
-        await db.execute(`DELETE FROM ${tableName}`)
-      },
-    })
-  }
-
-  return repository
 }

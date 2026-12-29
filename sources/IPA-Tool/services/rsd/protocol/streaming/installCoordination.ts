@@ -3,7 +3,6 @@ import type { RSDConnection } from "../../transport/connection"
 import { RemoteXpc } from "../wire/remoteXpc"
 import { XpcFileTransfer } from "../wire/xpcCodec"
 
-export const installCoordinationService = "com.apple.remote.installcoordination_proxy"
 
 const installTimeout = 120_000
 const interactiveInstallImportance = 1
@@ -44,11 +43,12 @@ export type StreamInstallResult = StreamInstallTerminal
 
 export const installStream = async (
   socket: RSDConnection, asset: StreamInstallAsset, source: AsyncIterable<Uint8Array>, signal: AbortSignal,
-  onEvent: (event: StreamInstallEvent) => void, beforeWrite?: () => Promise<void>,
+  onEvent: (event: StreamInstallEvent) => void, beforeWrite?: () => Promise<void>, isPaused?: () => boolean,
 ): Promise<StreamInstallResult> => {
   let session: RemoteXpc | undefined
   let terminal: StreamInstallTerminal | undefined
   let reachedCommit = false
+  let prematureSuccess = false
   let iterator: AsyncIterator<Uint8Array> | undefined
   try {
     if (![asset.expandedBytes, asset.wireBytes].every(size => Number.isSafeInteger(size) && size > 0))
@@ -56,8 +56,13 @@ export const installStream = async (
     const sinf = asset.sinf.toUint8Array()
     if (!sinf?.length) throw new Error("IC_INVALID_SINF")
     session = await RemoteXpc.open(socket, signal, message => {
-      if (terminal) return
+      if (terminal || prematureSuccess) return
       const kind = Number(message.InstallMessageType)
+      if (kind === 3 && !reachedCommit) {
+        prematureSuccess = true
+        void session?.close().catch(() => {})
+        return
+      }
       if (kind === 3) terminal = { kind: "succeeded" }
       if (kind === 4) {
         const code = typeof message.Error === "string" ? message.Error : undefined
@@ -69,6 +74,7 @@ export const installStream = async (
         onEvent({ phase: "install", percent: Number.isFinite(percent) ? Math.max(0, Math.min(100, percent)) : undefined })
       }
     })
+    if (prematureSuccess) throw new Error("IC_PREMATURE_SUCCESS")
     await session.request({
       RequestVersion: 1,
       ProtocolVersion: 1,
@@ -90,17 +96,24 @@ export const installStream = async (
     const input = source[Symbol.asyncIterator]()
     iterator = input
     let sent = 0
+    let delivered = 0
     let lastBatch: Uint8Array | undefined
     const commit = () => {
       onEvent({ phase: "commit" })
       reachedCommit = true
     }
     const write = async (bytes: Uint8Array, final = false) => {
+      const start = sent
       await connection.writeFile(bytes, {
-        confirm: !sent && !final, beforeWrite, commit: final ? commit : undefined,
+        confirm: !sent && !final, beforeWrite, isPaused, commit: final ? commit : undefined,
+        onDelivered: bytes => {
+          const end = start + bytes
+          if (end <= delivered) return
+          delivered = end
+          onEvent({ phase: "transfer", bytes: delivered, total: asset.wireBytes })
+        },
       })
       sent += bytes.length
-      onEvent({ phase: "transfer", bytes: sent, total: asset.wireBytes })
     }
     while (!terminal) {
       const next = await session.readWhileOpen(() => input.next())
@@ -115,7 +128,6 @@ export const installStream = async (
       }
       await write(bytes)
     }
-    if (terminal?.kind === "succeeded" && !reachedCommit) throw new Error("IC_PREMATURE_SUCCESS")
     if (terminal) return terminal
     if (!lastBatch) throw new Error("IC_ASSET_LENGTH_MISMATCH")
     await write(lastBatch, true)
@@ -128,6 +140,7 @@ export const installStream = async (
     }
     return terminal
   } catch (cause) {
+    if (prematureSuccess) return { kind: "interrupted", cause: new Error("IC_PREMATURE_SUCCESS") }
     if (terminal && (terminal.kind !== "succeeded" || reachedCommit)) return terminal
     return reachedCommit ? { kind: "unknown", cause } : { kind: "interrupted", cause }
   } finally {

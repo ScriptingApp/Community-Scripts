@@ -21,7 +21,7 @@
 已登录时启动进入下载页，未登录进入账号页。iOS 26+ 的搜索 Tab 由系统激活，
 原生底部输入框绑定在搜索页自己的 `NavigationStack`，不影响其他 Tab 的搜索。
 账号切换和设备／数量／地区固定在搜索页头部；未提交时，下方用可换行的标签显示最近搜索。
-最近搜索在首帧读取本地最新的 8 条记录。每次提交使用独立取消信号，并为结果卡片保留提交时的商店地区和平台。
+最近搜索在首帧读取本地最新的 20 条记录，记录较多时可以纵向滚动。每次提交使用独立取消信号，并为结果卡片保留提交时的商店地区和平台。
 提交和历史回放共用现有搜索 Hook。结果使用原生 `List + ForEach` 和原生左滑。
 列表子树只订阅卡片增删。前七张骨架间隔 80 ms 逐张入场，其余一次追加；骨架的扫光由原生动画驱动，卡片显示结果后卸载。
 回包后按稳定的卡片键在原位显示内容；图标、图标取色和下载进度仍由卡片内的对应组件独立更新。
@@ -42,7 +42,7 @@ query.type
 │   └─ searchKeyword
 │       └─ Apple Search 接口
 │           ├─ 返回结果
-│           │   └─ 映射为 AppSearchSuccess[]
+│           │   └─ 映射当次响应为 AppSearchSuccess[]
 │           │
 │           └─ 请求错误
 │               └─ 进入统一错误出口
@@ -56,12 +56,7 @@ query.type
 │                   ├─ AppInfo 缓存命中 → 返回缓存
 │                   └─ 缓存未命中 → 官方 AppInfo 请求
 │
-│       └─ ensureAppIdResults
-│           ├─ 返回非空
-│           │   └─ 映射为搜索结果
-│           │
-│           └─ 返回空数组
-│               └─ 抛出“官方下载接口未找到应用”
+│       └─ 映射为搜索结果；官方失败直接报错
 │
 └─ appId
     └─ raceWithAbort
@@ -69,17 +64,12 @@ query.type
         ├─ 官方接口
         │   └─ searchAppInfo
         │       └─ apiGetAppInfo
-        │           └─ ID 守卫
-        │               └─ appCacheInfo
-        │                   ├─ 登录校验
-        │                   ├─ AppInfo 缓存命中
-        │                   └─ 官方 AppInfo 请求
+        │           ├─ tvOS：现查平台最新 Version ID
+        │           └─ 官方 AppInfo 实时请求
         │
         └─ Apple 平台接口
-            └─ searchPlatformApp
-                └─ apiGetPlatformApp
-                    ├─ 平台 App 缓存命中 → 返回缓存
-                    └─ 缓存未命中 → 平台接口请求
+            └─ StoreService.getPlatformApp
+                └─ 实时请求平台接口
 
 两条竞速请求都经过非空校验
 │
@@ -89,7 +79,7 @@ query.type
 │       └─ 同步 abort 未完成的另一条请求
 │
 ├─ 两条都返回空结果
-│   └─ 各自 ensureAppIdResults 抛错
+│   └─ 各自 ensureAppIdResult 抛错
 │       └─ 汇总两个来源的错误信息
 │
 ├─ 普通请求错误
@@ -99,31 +89,13 @@ query.type
     └─ 转换为 AbortError
 ```
 
-### App ID 搜索中的缓存与竞速关系
+### 搜索结果与共享资料缓存的边界
 
-```text
-App ID 搜索
-│
-├─ 官方 AppInfo 分支
-│   └─ appInfoCache
-│       ├─ key = account + App ID + Version ID
-│       ├─ 命中 → 返回缓存结果
-│       └─ 未命中 → 请求官方 AppInfo
-│
-└─ Apple 平台接口分支
-    └─ platformAppCache
-        ├─ 命中 → 返回缓存结果
-        └─ 未命中 → 请求平台接口
-
-两条分支各自先处理自己的缓存
-                ↓
-          raceWithAbort 竞速
-                ↓
-      首个非空结果胜出并取消另一条请求
-```
-
-`appInfoCache` 按登录账号隔离。同一个 App ID 和 Version ID 在切换账号后会重新请求，
-不会跨账号复用下载 URL、SINF 或 metadata。
+纯 App ID 搜索不从共享卡片缓存返回结果，官方与平台两条分支也不复用内存中的最新版本；tvOS 官方分支保留独立的实时 Version ID 守卫。
+指定 Version ID 仍走原校验和按账号隔离的 AppInfo 缓存，不跨账号复用下载 URL、SINF 或 metadata。
+关键字以及纯 ID 的胜出结果可为已购补充按 App ID 和地区登记的商店资料，原 tvOS 结果不写入该表。
+写入不阻塞展示，不保存版本或 Version ID；官方 AppInfo 只在账号店面与搜索地区一致时写入，不保存卡片的展示占位值。
+只认响应明确标出的 Mac 类型，不从搜索筛选项推断 Mac、iPad 或 Apple TV。
 
 ```text
 注意：这里没有 VersionService，也没有第三方版本列表。
@@ -206,7 +178,7 @@ fetchAppInfo
 └─ appCacheInfo
     ├─ 登录校验
     ├─ 读取当前登录账号
-    ├─ 使用 account + App ID + Version ID 作为内存缓存键
+    ├─ 非实时搜索用 account + App ID + Version ID 作为内存缓存键
     └─ StoreService.getAppInfo
 ```
 
@@ -257,6 +229,7 @@ StoreService.getAppInfo(params)
 │       │
 │       ├─ 未找到许可（9610）
 │       │   └─ purchaseApp(salableAdamId)
+│       │       ├─ 取一次临时 CK；STDQ 遇 2059 时用同一 CK 改为 GAME 重试一次
 │       │       ├─ 确认购买成功 → 重查；仍返回 9610 时直接报错，不重复购买
 │       │       └─ 购买失败或没有成功标记 → 抛出 PurchaseError，不重查
 │       │

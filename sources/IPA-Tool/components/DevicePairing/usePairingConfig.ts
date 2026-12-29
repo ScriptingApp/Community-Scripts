@@ -1,61 +1,50 @@
-import { AbortController, useEffect, useRef, useState } from "scripting"
+import { AbortController, useEffect, useRef, useState, type AbortSignal } from "scripting"
 import type { ToastType } from "../Toast"
 import { tr } from "../../localization"
 import { showActionSheet, showAlert } from "../../localization/feedback"
 import { BackgroundManager } from "../../modules/BackgroundManager"
 import { requestRsdPermissions, rsdErrorMessage } from "../../services/install/rsdSetup"
 import {
-  exportRsdPairing, importRsdPairing, isRsdPaired, isRsdSupported, onRsdPairingChanged, pairingFileLimit,
-  pairRsdDevice, removeRsdPairing, type PairingStage,
+  exportRsdPairing, getRsdPairingState, importRsdPairing, isRsdSupported, onRsdConnectionChanged, onRsdPairingChanged,
+  pairingFileLimit, pairRsdDevice, removeRsdPairing, type PairingKind, type PairingStage,
 } from "../../services/rsd"
 import { connectionFailureDetails, diagnosticCode } from "../../utils/connectionDiagnostics"
-import { sendNotification } from "../../utils/notification"
+import { scheduleAppNotification } from "../../utils/scheduleAppNotification"
 
-const notifyPairingResult = (success: boolean, message: string) => {
-  void sendNotification(success ? tr("设备配对成功") : tr("设备配对失败"), message).catch(() => {
+const notifyPairingResult = async (title: string, body: string) => {
+  try {
+    await scheduleAppNotification({ title, body })
+  } catch {
     console.warn("[RSD pairing notification]", "RSD_NOTIFICATION_FAILED")
-  })
+  }
 }
 
-const readPairingImport = async (source: "paste" | "file") => {
-  if (source === "paste") {
+const pairingImportReaders = {
+  paste: async (signal: AbortSignal) => {
     const text = await Pasteboard.getString()
+    if (signal.aborted) return
     if (!text?.trim() || text.length > pairingFileLimit) throw new Error("RSD_PAIRING_FILE_INVALID")
     const bytes = new TextEncoder().encode(text)
     if (bytes.length > pairingFileLimit) throw new Error("RSD_PAIRING_FILE_INVALID")
     return bytes
-  }
-  const [path] = await DocumentPicker.pickFiles()
-  if (!path) return
-  if (!await FileManager.isFile(path)) throw new Error("RSD_PAIRING_STAT_TYPE")
-  const { size } = await FileManager.stat(path)
-  if (!Number.isSafeInteger(size) || size < 0 || size > pairingFileLimit)
-    throw new Error("RSD_PAIRING_STAT_SIZE")
-  const data = await FileManager.readAsData(path)
-  const bytes = data.toUint8Array()
-  if (!bytes || bytes.length > pairingFileLimit) throw new Error("RSD_PAIRING_FILE_INVALID")
-  return bytes
-}
-
-const hasWiFi = async () => {
-  const device: typeof Device & {
-    getNetworkState?: () => Promise<{ status: string; interfaces: readonly string[] }>
-  } = Device
-  if (typeof device.getNetworkState === "function") {
-    const network = await device.getNetworkState()
-    return network?.status === "satisfied" && network.interfaces.includes("wifi")
-  }
-  return device.networkInterfaces?.()?.en0?.some(({ address, isInternal }) =>
-    !isInternal && !!address && address !== "0.0.0.0" && address !== "::") === true
-}
-
-const checkWiFi = async () => {
-  if (await hasWiFi().catch(() => false)) return true
-  await showAlert({ message: tr("请连接 Wi-Fi 后再配对或导入配置。") })
-  return false
+  },
+  file: async (signal: AbortSignal) => {
+    const [path] = await DocumentPicker.pickFiles()
+    if (!path || signal.aborted) return
+    if (!await FileManager.isFile(path)) throw new Error("RSD_PAIRING_STAT_TYPE")
+    const { size } = await FileManager.stat(path)
+    if (!Number.isSafeInteger(size) || size < 0 || size > pairingFileLimit)
+      throw new Error("RSD_PAIRING_STAT_SIZE")
+    signal.throwIfAborted()
+    const data = await FileManager.readAsData(path)
+    const bytes = data.toUint8Array()
+    if (!bytes || bytes.length > pairingFileLimit) throw new Error("RSD_PAIRING_FILE_INVALID")
+    return bytes
+  },
 }
 
 type ImportPhase = "permissions" | "read" | "import"
+type PairingAction = "pair" | "import" | "export" | "remove"
 
 const pairingErrorPhases: Readonly<Record<string, string | undefined>> = {
   RSD_PERMISSION_DENIED: "permissions",
@@ -79,7 +68,7 @@ const handleImportError = async (error: unknown, phase: ImportPhase, startedAt: 
   console.warn("[RSD pairing import]", connectionFailureDetails(error, failurePhase, startedAt))
   const message = (error as { message?: unknown })?.message === "RSD_PAIRING_UNREACHABLE" ? tr("无法连接本机配对服务，原配对资料未改动。")
     : rsdErrorMessage(error) ?? tr("配对文件无法读取或格式无效，原配对资料未改动。")
-  notifyPairingResult(false, message)
+  void notifyPairingResult(tr("设备配对失败"), message)
   await showAlert({ message })
 }
 
@@ -87,115 +76,134 @@ export const usePairingConfig = ({ showToast, onPaired }: {
   showToast?: (type: ToastType, message: string) => void
   onPaired?: () => void
 }) => {
-  const [paired, setPaired] = useState(isRsdPaired)
+  const [pairingState, setPairingState] = useState(getRsdPairingState)
+  const paired = pairingState.classic || pairingState.remote
   const [operation, setOperation] = useState<"idle" | "processing" | PairingStage>("idle")
   const [countdown, setCountdown] = useState<{ from: Date; to: Date }>()
-  const active = useRef(false)
-  const pairing = useRef<AbortController>()
+  const active = useRef<{ kind: PairingAction; controller: AbortController }>()
   const supported = isRsdSupported()
-  const cancelPairing = () => pairing.current?.abort(new Error("RSD_PAIRING_CANCELED"))
-  useEffect(() => onRsdPairingChanged(() => setPaired(isRsdPaired())), [])
-  useEffect(() => cancelPairing, [])
+  const cancelPairing = () => active.current?.controller.abort(new Error("RSD_PAIRING_CANCELED"))
+  useEffect(() => {
+    const refresh = () => setPairingState(getRsdPairingState())
+    const stopPairing = onRsdPairingChanged(refresh)
+    const stopConnection = onRsdConnectionChanged(refresh)
+    return () => {
+      stopPairing()
+      stopConnection()
+      cancelPairing()
+      active.current = undefined
+    }
+  }, [])
 
-  const run = async (action: () => Promise<void>, needsWiFi = false) => {
+  const run = async (kind: PairingAction, action: (signal: AbortSignal) => Promise<void>) => {
     if (active.current) return
-    active.current = true
+    if (!supported && (kind === "pair" || kind === "import")) return
+    const current = { kind, controller: new AbortController() }
+    const { signal } = current.controller
+    active.current = current
     try {
-      if (needsWiFi && (!supported || !await checkWiFi())) return
       setOperation("processing")
-      await action()
+      await action(signal)
     } finally {
-      active.current = false
-      setCountdown(undefined)
-      setOperation("idle")
+      if (active.current === current) {
+        active.current = undefined
+        setCountdown(undefined)
+        setOperation("idle")
+      }
     }
   }
 
-  const pairDevice = () => run(async () => {
-    const controller = new AbortController()
+  const completed = (message: string, signal: AbortSignal) => {
+    if (signal.aborted) return
+    showToast?.("success", message)
+    onPaired?.()
+  }
+
+  const pairDevice = () => run("pair", async signal => {
     const background = new BackgroundManager()
     const startedAt = Date.now()
     let phase = "permissions"
-    pairing.current = controller
     try {
       await requestRsdPermissions()
-      controller.signal.throwIfAborted()
+      signal.throwIfAborted()
       phase = "background"
       await background.setActive(true)
+      signal.throwIfAborted()
       phase = "discovery"
-      await pairRsdDevice(controller.signal, (stage, deadline) => {
+      await pairRsdDevice(signal, (stage, deadline) => {
+        if (signal.aborted) return
         phase = pairingStagePhases[stage]
         setOperation(stage)
         setCountdown(deadline === undefined ? undefined : { from: new Date(), to: new Date(deadline) })
       })
-      const message = tr("设备配对成功")
-      showToast?.("success", message)
-      notifyPairingResult(true, message)
-      onPaired?.()
+      void notifyPairingResult(tr("VPN 回环"), tr("配对成功"))
+      completed(tr("设备配对成功"), signal)
     } catch (error) {
       const code = diagnosticCode(error)
-      if (controller.signal.aborted || isPairingCanceled(code)) return
+      if (signal.aborted || isPairingCanceled(code)) return
       console.warn("[RSD pairing]", connectionFailureDetails(error, pairingErrorPhases[code] ?? phase, startedAt))
       const message = rsdErrorMessage(error) ?? tr("设备配对失败，请重试。")
-      notifyPairingResult(false, message)
+      void notifyPairingResult(tr("设备配对失败"), message)
       await showAlert({ message })
     } finally {
-      pairing.current = undefined
       await background.setActive(false).catch(() => {})
       background.clear()
     }
-  }, true)
+  })
 
-  const importConfig = (source: "paste" | "file") => run(async () => {
+  const importConfig = (source: keyof typeof pairingImportReaders, kind: PairingKind) => run("import", async signal => {
     const startedAt = Date.now()
     let phase: ImportPhase = "permissions"
     try {
       await requestRsdPermissions()
+      signal.throwIfAborted()
       phase = "read"
-      const bytes = await readPairingImport(source)
-      if (!bytes || !await checkWiFi()) return
+      const bytes = await pairingImportReaders[source](signal)
+      if (!bytes || signal.aborted) return
       phase = "import"
-      await importRsdPairing(bytes)
-      const message = tr("配对文件已导入")
-      showToast?.("success", message)
-      notifyPairingResult(true, message)
-      onPaired?.()
+      await importRsdPairing(bytes, kind, signal)
+      void notifyPairingResult(kind === "classic" ? tr("Classic 直连") : tr("VPN 回环"), tr("导入成功"))
+      completed(tr("配对文件已导入"), signal)
     } catch (error) {
+      if (signal.aborted) return
       await handleImportError(error, phase, startedAt)
     }
-  }, true)
+  })
 
-  const exportConfig = (target: "file" | "copy") => run(async () => {
+  const exportConfig = (target: "file" | "copy", kind: PairingKind) => run("export", async signal => {
     try {
-      const content = exportRsdPairing()
+      const content = exportRsdPairing(kind)
       if (target === "copy") {
         await Pasteboard.setString(content)
+        signal.throwIfAborted()
         showToast?.("success", tr("配对配置已复制"))
         return
       }
       const data = Data.fromString(content)
       if (!data) throw new Error("RSD_PAIRING_EXPORT_FAILED")
-      await DocumentPicker.exportFiles({ files: [{ name: "ipa-tool-pairing.json", data }] })
+      const name = kind === "classic" ? "ipa-tool-classic-pairing.json" : "ipa-tool-pairing.json"
+      await DocumentPicker.exportFiles({ files: [{ name, data }] })
     } catch (error) {
+      if (signal.aborted) return
       await showAlert({ message: rsdErrorMessage(error) ?? (target === "copy"
         ? tr("无法复制配对配置，请重试。") : tr("无法导出配对配置，请重试。")) })
     }
   })
 
-  const removePairing = () => run(async () => {
+  const removePairing = (kind: PairingKind) => run("remove", async signal => {
     try {
       const choice = await showActionSheet({
-        title: tr("删除配对？"),
-        message: tr("只删除本机配对资料。重新配对前无法使用设备服务。"),
+        title: kind === "classic" ? tr("删除 Classic 配对？") : tr("删除本机配对？"),
         actions: [{ label: tr("删除"), destructive: true }],
       })
-      if (choice !== 0) return
-      await removeRsdPairing()
+      if (choice !== 0 || signal.aborted) return
+      await removeRsdPairing(kind)
     } catch (error) {
+      if (signal.aborted) return
       await showAlert({ message: rsdErrorMessage(error) ?? tr("无法删除配对资料，请重试。") })
     }
   })
 
-  return { paired, supported, operation, countdown, cancelable: operation !== "idle" && !!pairing.current,
+  return { paired, pairingState, supported, operation, countdown, cancelable: operation !== "idle" && active.current?.kind === "pair",
     pairDevice, importConfig, exportConfig, removePairing, cancelPairing }
 }

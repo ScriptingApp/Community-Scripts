@@ -23,12 +23,13 @@ export function LoginForm({ account, login, onSubmittingChange, onSuccess }: Log
   const [showPassword, setShowPassword] = useState(false)
   const [showsCode, setShowsCode] = useState(false)
   const { busy, error, handleLogin } = useLoginHandler(login, onSubmittingChange)
+  const cannotSubmit = busy || (code.length > 0 && code.length !== 6)
 
   const showCode = (visible: boolean) =>
     void withAnimation(Animation.easeOut(0.2), () => setShowsCode(visible))
 
   const submit = async () => {
-    if (busy || (showsCode && code.length !== 6)) return
+    if (cannotSubmit) return
     const accepted = await handleLogin(credentials.username, credentials.password, code, () => showCode(true))
     if (accepted === undefined) return
     if (code) setCode("")
@@ -56,9 +57,9 @@ export function LoginForm({ account, login, onSubmittingChange, onSuccess }: Log
           secure showPassword={showPassword} onTogglePassword={() => setShowPassword(!showPassword)} />
       </VStack>
       <LoginButton
-        title={showsCode ? tr("验证并登录") : tr("登录")}
+        title={code ? tr("验证并登录") : tr("登录")}
         loading={busy}
-        disabled={busy || (showsCode && code.length !== 6)}
+        disabled={cannotSubmit}
         action={submit}
       />
       {showsCode ? (

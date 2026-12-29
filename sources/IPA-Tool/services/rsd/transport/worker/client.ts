@@ -2,12 +2,17 @@ import { randomBytes, timingSafeEqual } from "node:crypto"
 import { createServer } from "node:net"
 import { Script, type AbortSignal } from "scripting"
 import { ConnectionDiagnostic } from "../../../../utils/connectionDiagnostics"
+import { serviceRoutesByPath, type AfcService, type RsdService } from "../../routes"
 import { connectChannel } from "./channel"
 import type { RSDConnection } from "../connection"
 import { bounded, readExact } from "../stream"
 import { wrapSocket } from "../tcp"
+import type { ConnectionPath, DirectPath, WirelessPath } from "../paths/types"
 
-const limit = 8192
+const limit = 128 * 1024
+type WorkerSettings = { options: Record<string, string> } & (
+  { host: string; port: number; psk: string } | { classic: string; path: DirectPath }
+)
 const validPort = (value: unknown): value is number =>
   typeof value === "number" && Number.isInteger(value) && value > 0 && value <= 65535
 const decoder = new TextDecoder("utf-8", { fatal: true })
@@ -31,10 +36,15 @@ const writeControl = (connection: RSDConnection, value: object) => {
   return connection.write(frame)
 }
 
+const stopWorker = async (connection: RSDConnection, closed: Promise<void>) => {
+  await bounded(writeControl(connection, { operation: "stop" }), 1000)
+  await closed
+}
+
 type Request =
   | { operation: "discovery"; alternate?: true }
-  | { operation: "service"; service: string }
-  | { operation: "invoke"; service: string; input: string; compact?: true }
+  | { operation: "service"; service: RsdService }
+  | { operation: "invoke"; service: AfcService; input: string }
   | { operation: "register"; services: Record<string, number>; alternate?: true }
   | { operation: "attachRoute"; host: string; port: number; psk: string }
   | { operation: "detachRoute" }
@@ -53,9 +63,18 @@ export class RsdWorker {
     private readonly state: { alive: boolean },
     private readonly port: number,
     private readonly preferredWriteSize?: number,
+    readonly directCandidate?: number,
   ) {}
 
-  static async open(host: string, port: number, key: Uint8Array, signal: AbortSignal, options: Record<string, string>) {
+  static async open(path: WirelessPath, port: number, key: Uint8Array, signal: AbortSignal, options: Record<string, string>) {
+    return RsdWorker.start(path.kind, { host: path.host, port, psk: Buffer.from(key).toString("hex"), options }, signal)
+  }
+
+  static async openClassic(classic: string, path: DirectPath, signal: AbortSignal, options: Record<string, string>) {
+    return RsdWorker.start(path.kind, { classic, path, options }, signal)
+  }
+
+  private static async start(path: ConnectionPath["kind"], settings: WorkerSettings, signal: AbortSignal) {
     if (!supportsRsdWorker()) throw new Error("RSD_TRANSPORT_PYTHON_UNAVAILABLE")
     const token = randomBytes(32)
     const accepted = Promise.withResolvers<RSDConnection>()
@@ -64,6 +83,7 @@ export class RsdWorker {
     const candidates = new Set<RSDConnection>()
     const state = { alive: false }
     let selected: RSDConnection | undefined
+    let settingsStarted = false
     let disposed = false
     const server = createServer({ noDelay: true }, socket => {
       if (disposed || selected || candidates.size >= 4) {
@@ -99,29 +119,44 @@ export class RsdWorker {
       void Python.runFile(`${Script.directory}/services/rsd/rsd_worker.py`, {
         env: { SCRIPTING_IPA_RSD: JSON.stringify({ port: address.port, token: token.toString("hex") }) },
       }).then(result => {
-        if (result.exitCode !== 0) accepted.reject(new Error("RSD_TRANSPORT_WORKER_START_FAILED"))
+        if (result.exitCode === 0) return
+        const lastLine = result.output?.trimEnd().split("\n").at(-1)
+        const reason = /^([A-Za-z]+Error)(?::|$)/.exec(lastLine ?? "")?.[1]
+        accepted.reject(new Error("RSD_TRANSPORT_WORKER_START_FAILED", {
+          cause: new ConnectionDiagnostic("worker-bootstrap", reason, { exitCode: result.exitCode }),
+        }))
       }, error => {
         if (error?.code === "SCRIPT_API_ACCESS_DENIED") accepted.reject(new Error("RSD_PERMISSION_DENIED"))
         else accepted.reject(error)
       })
       const connection = await bounded(accepted.promise, 7000, signal)
       server.close()
-      await bounded(writeControl(connection, {
-        host, port, psk: Buffer.from(key).toString("hex"), options,
-      }), 3000, signal)
+      signal.throwIfAborted()
+      settingsStarted = true
+      await bounded(writeControl(connection, { ...settings, routes: serviceRoutesByPath[path] }), 3000, signal)
       const ready = await bounded(readControl(connection), 18_000, signal)
+      const alternateCount = "classic" in settings
+        ? settings.path.directAlternates?.length ?? 0 : 0
+      const choice = ready.directCandidate
+      const directCandidate = alternateCount > 0 && typeof choice === "number" &&
+        Number.isInteger(choice) && choice >= 0 && choice <= alternateCount ? choice : undefined
       if (typeof ready.error === "string") {
-        const code = ready.error === "RSD_CTYPES_OPENSSL_UNAVAILABLE" ? ready.error : "RSD_TRANSPORT_TUNNEL_FAILED"
+        const code = ["RSD_CTYPES_OPENSSL_UNAVAILABLE", "RSD_PAIRING_REJECTED"].includes(ready.error)
+          ? ready.error : "RSD_TRANSPORT_TUNNEL_FAILED"
         const phase = ready.stage === "tcp" || ready.stage === "tls" ? ready.stage : "tunnel-handshake"
         const errno = typeof ready.errno === "number" && Number.isSafeInteger(ready.errno) ? ready.errno : undefined
-        throw new Error(code, { cause: new ConnectionDiagnostic(phase, ready.error, errno === undefined ? undefined : { errno }) })
+        throw new Error(code, { cause: new ConnectionDiagnostic(phase, ready.error,
+          { ...(errno !== undefined && { errno }), ...(directCandidate !== undefined && { directCandidate }) }) })
       }
       if (!state.alive || !validPort(ready.port) ||
+          (alternateCount > 0 && directCandidate === undefined) ||
           (ready.tls as { backend?: unknown } | undefined)?.backend !== "ctypes-openssl")
         throw new Error("RSD_TRANSPORT_TUNNEL_FAILED")
       const writeSize = typeof ready.preferredWriteSize === "number" ? ready.preferredWriteSize : undefined
-      return new RsdWorker(connection, disconnected.promise, state, ready.port, writeSize)
+      return new RsdWorker(connection, disconnected.promise, state, ready.port, writeSize, directCandidate)
     } catch (error) {
+      if (selected && settingsStarted && state.alive)
+        await stopWorker(selected, disconnected.promise).catch(() => {})
       await selected?.close()
       throw error
     } finally {
@@ -179,6 +214,16 @@ export class RsdWorker {
     const opening = connectChannel({
       port: this.port, token: response.token, maxBatchFrames: 8,
       bufferedWrite: true, preferredWriteSize: this.preferredWriteSize,
+      drainOnClose: command.operation === "invoke",
+    })
+    if (command.operation === "invoke") return opening.then(async channel => {
+      const close = () => channel.close().catch(async error => {
+        await this.close()
+        throw error
+      })
+      if (signal?.aborted) await close().catch(() => {})
+      signal?.throwIfAborted()
+      return { ...channel, close }
     })
     try {
       return await bounded(opening, timeout, signal)
@@ -190,9 +235,11 @@ export class RsdWorker {
 
   close(): Promise<void> {
     return this.closing ??= this.queue.then(async () => {
-      if (!this.state.alive) return
-      await bounded(writeControl(this.control, { operation: "stop" }), 1000)
-      await bounded(this.closed, 5000)
-    }).catch(() => this.control.close())
+      if (!this.state.alive) return this.closed
+      await stopWorker(this.control, this.closed)
+    }).catch(async () => {
+      await this.control.close()
+      await this.closed
+    })
   }
 }

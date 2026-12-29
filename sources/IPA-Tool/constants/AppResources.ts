@@ -30,6 +30,8 @@ const defineDatabaseResource = <
 export const AppDatabaseResources = {
   appDatabase: defineDatabaseResource("apps", "db_apps_downloads"),
   appCardCache: defineDatabaseResource("apps", "db_apps_card_cache"),
+  purchasedDaapCache: defineDatabaseResource("apps", "db_apps_purchased_daap_cache"),
+  purchasedCommerceCache: defineDatabaseResource("apps", "db_apps_purchased_commerce_cache"),
   testFlightCatalog: defineDatabaseResource("apps", "db_apps_testflight_catalog"),
   downloadMaterials: defineDatabaseResource("apps", "db_apps_download_materials"),
   appVersionHistory: defineDatabaseResource("apps", "db_apps_version_cache"),
@@ -54,6 +56,10 @@ export const DatabaseResourceOwners = {
     AppDatabaseResources.appDatabase.database,
   [AppDatabaseResources.appCardCache.key]:
     AppDatabaseResources.appCardCache.database,
+  [AppDatabaseResources.purchasedDaapCache.key]:
+    AppDatabaseResources.purchasedDaapCache.database,
+  [AppDatabaseResources.purchasedCommerceCache.key]:
+    AppDatabaseResources.purchasedCommerceCache.database,
   [AppDatabaseResources.testFlightCatalog.key]:
     AppDatabaseResources.testFlightCatalog.database,
   [AppDatabaseResources.downloadMaterials.key]:
@@ -74,8 +80,6 @@ export const AppResources = {
   languagePreference: "storage_language_preference",
   /** 下载任务，保存 URL、任务身份及展示信息；解密／授权材料另存 SQLite。 */
   downloadTasks: "storage_download_tasks",
-  /** IPA 媒体信息。 */
-  ipaMediaInfo: "storage_ipa_media_info",
   appleStoreAccounts: "storage_apple_store_accounts",
   /** TestFlight 登录会话。 */
   testFlightLogin: "storage_testflight_sessions",
@@ -92,10 +96,8 @@ export const AppResources = {
   sapSignCache: "storage_sap_sign_cache",
   /** Apple 下载初始化 kbsync 缓存。 */
   kbsyncCache: "storage_kbsync_cache",
-  /** 购买历史最后一次 items 请求缓存。 */
+  /** 按设备和账号保存的 DAAP items 请求缓存。 */
   purchaseHistoryRequestCache: "keychain_purchase_history_request_cache",
-  /** 按账号和地区保存的本机已购列表快照。 */
-  purchasedAppsSnapshot: "storage_purchased_apps_snapshot",
   /** iCloud 配置快照，不参与本机重置。 */
   configurationSyncSnapshot: "keychain_configuration_sync_snapshot",
   /** 本机最近一次配置恢复记录，不同步到云端。 */
@@ -106,6 +108,10 @@ export const AppResources = {
   appIconAssets: AppDatabaseResources.appIconAssets.key,
   /** App 卡片数据缓存。 */
   appCardCache: AppDatabaseResources.appCardCache.key,
+  /** 按账号和地区保存的 DAAP 已购列表。 */
+  purchasedDaapCache: AppDatabaseResources.purchasedDaapCache.key,
+  /** 按账号、地区和年份保存的 Commerce 已购列表。 */
+  purchasedCommerceCache: AppDatabaseResources.purchasedCommerceCache.key,
   testFlightCatalog: AppDatabaseResources.testFlightCatalog.key,
   /** 商店和 TestFlight 的下载授权材料。 */
   downloadMaterials: AppDatabaseResources.downloadMaterials.key,
@@ -118,6 +124,17 @@ export const AppResources = {
 export type AppResourceName = keyof typeof AppResources;
 export type RegisteredResourceKey = (typeof AppResources)[AppResourceName];
 
+/** 设置页缓存清理白名单，按展示顺序复用已登记的表资源。 */
+export const CacheCleanupGroups = [
+  { id: "icons", resources: ["appIconAssets"] },
+  { id: "purchased", resources: ["purchasedDaapCache", "purchasedCommerceCache"] },
+  { id: "versions", resources: ["appVersionHistory", "tvVersionHistory"] },
+  { id: "appCards", resources: ["appCardCache"] },
+] as const satisfies readonly { id: string; resources: readonly AppDatabaseResourceName[] }[];
+
+export type CacheCleanupGroup = (typeof CacheCleanupGroups)[number];
+export type CacheCleanupKind = CacheCleanupGroup["id"];
+
 /** 声明完整重置允许清理的业务资源，不包含版本历史和 App 卡片缓存。 */
 export const ResettableResources = [
   /** 下载配置。 */
@@ -126,8 +143,6 @@ export const ResettableResources = [
   "configurationSyncRestore",
   /** 下载任务及其中保存的 URL。 */
   "downloadTasks",
-  /** IPA 媒体信息。 */
-  "ipaMediaInfo",
   "appleStoreAccounts",
   /** TestFlight 登录会话。 */
   "testFlightLogin",
@@ -152,6 +167,8 @@ export const ResettableResources = [
   /** Apple 下载初始化 kbsync 缓存。 */
   "kbsyncCache",
   "purchaseHistoryRequestCache",
-  /** 本机已购列表快照。 */
-  "purchasedAppsSnapshot",
+  /** 本机 DAAP 已购列表缓存。 */
+  "purchasedDaapCache",
+  /** 本机 Commerce 已购列表缓存。 */
+  "purchasedCommerceCache",
 ] as const satisfies readonly AppResourceName[];

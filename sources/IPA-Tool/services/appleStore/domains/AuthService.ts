@@ -1,3 +1,4 @@
+import type { AbortSignal } from "scripting"
 import { AppResources } from "../../../constants/AppResources"
 import { AppConfig } from "../../../constants/AppConfig"
 import { nextAccountCardColor } from "../../../utils/accountCardColors"
@@ -44,15 +45,21 @@ const validateLogin = (response: AppleLoginResponse, code?: string) => {
   throw new LoginError(message)
 }
 
+const authenticateStore = async (params: LoginParams, guid: string, signal?: AbortSignal) => {
+  const { response, parsed: payload } = await authenticateNative(params, {
+    guid, useSignatureCache: AppConfig.experimental.sapSignCache, signal,
+  })
+  signal?.throwIfAborted()
+  const parsed = (payload ?? {}) as AppleLoginResponse
+  validateLogin(parsed, params.code)
+  const account = parsed.accountInfo?.appleId?.trim()
+  if (!account) throw new LoginError(tr("❌Apple 返回的登录信息不完整（缺少 Apple ID）。{0}。", reloginHint()))
+  return { response, parsed, account }
+}
+
 export class AuthService {
-  static async #authenticate(params: LoginParams, guid: string): Promise<Omit<StoreAccount, "cardColor">> {
-    const { response, parsed: payload } = await authenticateNative(params, {
-      guid, useSignatureCache: AppConfig.experimental.sapSignCache,
-    })
-    const parsed = (payload ?? {}) as AppleLoginResponse
-    validateLogin(parsed, params.code)
-    const account = parsed.accountInfo?.appleId?.trim()
-    if (!account) throw new LoginError(tr("❌Apple 返回的登录信息不完整（缺少 Apple ID）。{0}。", reloginHint()))
+  static async #authenticate(params: LoginParams, guid: string, signal?: AbortSignal): Promise<Omit<StoreAccount, "cardColor">> {
+    const { response, parsed, account } = await authenticateStore(params, guid, signal)
     const storefrontId = response.headers.get("x-set-apple-store-front") ??
       response.headers.get("x-apple-request-store-front")
     if (!isStorefrontId(storefrontId))
@@ -131,16 +138,36 @@ export class AuthService {
     }
   }
 
-  static async refreshCookie(expectedAccount?: string): Promise<StoreAccount> {
+  /** 仅取当前账号的新 Cookie，不保存会话或修改本地账号。 */
+  static async fetchFreshCookie(
+    expectedAccount: string, signal?: AbortSignal, revision = storeAccountRevision(),
+  ): Promise<string> {
+    const active = currentStoreAccount()
+    if (active?.account !== expectedAccount || revision !== storeAccountRevision()) throw accountChanged()
+    const guid = getMac()
+    const { account, response } = await authenticateStore({ appleId: active.account, password: active.password }, guid, signal)
+    this.assertActiveAccount(expectedAccount, revision)
+    if (Storage.get(AppResources.appleStoreMac) !== guid) throw accountChanged()
+    if (accountIdentifier(account) !== accountIdentifier(active.account))
+      throw new LoginError(tr("❌刷新 Cookie 的账号与当前账号不一致"))
+    const cookie = getStoreCookieHeader(response.cookies)
+    if (!cookie) throw new LoginError(tr("商店会话不可用，请重新登录"))
+    return cookie
+  }
+
+  static async refreshCookie(expectedAccount?: string, signal?: AbortSignal): Promise<StoreAccount> {
+    signal?.throwIfAborted()
     this.assertActiveAccount(expectedAccount)
     const active = currentStoreAccount()
     if (!active) throw new LoginError(tr("❌未登录,刷新Cookie失败,请重新登录"))
     const revision = storeAccountRevision()
     const guid = getMac()
-    const result = await this.#authenticate({ appleId: active.account, password: active.password }, guid)
+    const result = await this.#authenticate({ appleId: active.account, password: active.password }, guid, signal)
+    signal?.throwIfAborted()
     if (revision !== storeAccountRevision() || Storage.get(AppResources.appleStoreMac) !== guid) throw accountChanged()
     if (accountIdentifier(result.account) !== accountIdentifier(active.account))
       throw new LoginError(tr("❌刷新 Cookie 的账号与当前账号不一致"))
+    if (!result.Cookie) throw new LoginError(tr("商店会话不可用，请重新登录"))
     const state = readStoreAccounts()
     const current = currentStoreAccount(state)
     if (!current || current.account !== active.account) throw accountChanged()

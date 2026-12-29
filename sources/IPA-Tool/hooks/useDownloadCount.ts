@@ -5,7 +5,9 @@ import type { DownloadStatus } from "../modules/download"
 
 export type DownloadTaskItem = DownloadTaskState & { down: DownloadTaskDown }
 
-const taskStatuses = new Set<DownloadStatus>(["fetching", "downloading", "installing", "completed", "cancelled", "queued", "failed", "interrupted", "paused"])
+const taskStatuses = new Set<DownloadStatus>([
+  "fetching", "downloading", "installing", "completed", "cancelled", "queued", "failed", "interrupted", "paused", "systemPaused",
+])
 
 const isDownloadTask = (task: DownloadTaskState): task is DownloadTaskItem => !!task.down?.id
 
