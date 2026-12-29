@@ -1,4 +1,4 @@
-import { Button, modifiers, type CommonViewProps, type VirtualNode } from "scripting"
+import { modifiers, type CommonViewProps, type VirtualNode } from "scripting"
 import { getAppState, type DownloadTaskState } from "../../../hooks/useAppsState"
 import { installTestFlightBuild, removeTestFlightDownload, testFlightDownloadIdentity,
   type TestFlightApp, type TestFlightBuild } from "../../../services/api/testFlight"
@@ -9,7 +9,7 @@ import { getTestFlightDownloadEnvironment } from "../../../hooks/useTestFlightPr
 import { switchTab, Tab } from "../../../hooks/useTabs"
 import { downloadFocus } from "../../Download/store/focus"
 import { ensureDevicePairing } from "../../../components/DevicePairing/pairingPrompt"
-import { stackSwipeActionAppearance } from "../../../components/SwipeActionStyle"
+import { stackSwipeActionButton } from "../../../components/SwipeActionStyle"
 
 const swipeActionInset = 14
 
@@ -57,8 +57,10 @@ export const testFlightDownloadSwipeModifiers = (account: string, appId: string,
     .trailingSwipeActions({
       allowsFullSwipe: false,
       actions: [
-        <Button {...stackSwipeActionAppearance("trash")} tint="systemRed"
-          accessibilityLabel={tr("删除下载任务")} action={testFlightDownloadRemoval(account, appId, build, useTaskOwner)} />,
+        stackSwipeActionButton({
+          systemName: "trash", tint: "systemRed", accessibilityLabel: tr("删除下载任务"),
+          action: testFlightDownloadRemoval(account, appId, build, useTaskOwner),
+        }),
         ...(extra ? [extra] : []),
       ],
     })
