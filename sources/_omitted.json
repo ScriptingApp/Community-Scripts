@@ -21,32 +21,6 @@
       5253
     ]
   ],
-  "IPA-Tool": [
-    [
-      "assets/account-glass/login-dark.png",
-      162695
-    ],
-    [
-      "assets/account-glass/login-light.png",
-      161745
-    ],
-    [
-      "shaders/TestFlightLights.iphoneos.metallib",
-      28028
-    ],
-    [
-      "shaders/TestFlightLights.iphonesimulator.metallib",
-      28108
-    ],
-    [
-      "web-sap-signer/runtime/sap.wasm",
-      53890585
-    ],
-    [
-      "web-sap-signer/runtime/unicorn_x86.js",
-      1138968
-    ]
-  ],
   "Netlify Panel": [
     [
       "image/logo.png",
