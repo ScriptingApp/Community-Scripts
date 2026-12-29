@@ -1,4 +1,8 @@
 {
+  "version" : "3.0.9",
+  "contributors" : [
+
+  ],
   "localizedDescriptions" : {
     "fr" : "Ce script est principalement utilisé pour télécharger des fichiers IPA et effectuer une régression d'application ; pour l'exécuter, vous avez besoin d'un support complémentaire, comme un module de Surge ou un plugin de Loon — il suffit d'en choisir un seul.",
     "zh" : "这个脚本主要用于下载IPA包和应用降级，运行这个脚本还需要依赖如Surge的模块或Loon的插件作为辅助支持，两者任选其一即可。",
@@ -11,33 +15,20 @@
     "zh-Hant" : "此腳本主要用於下載 IPA 安裝套件及降級 App。執行時需要 Surge 模組或 Loon 外掛，擇一即可。",
     "ja" : "このスクリプトは主にIPAパッケージのダウンロードとアプリのバージョンダウンに使用されます。実行にはSurgeのモジュールまたはLoonのプラグインのいずれかを補助ツールとして必要とします。"
   },
-  "name" : "IPA-Tool",
-  "intentInputTypes" : [
-    "FileURLs",
-    "URLs"
-  ],
-  "entry" : "index.tsx",
   "author" : {
     "homepage" : null,
     "email" : null,
     "name" : "小白脸"
   },
-  "color" : "rgba(230, 190, 1,1)",
+  "iconImage" : "",
   "remoteResource" : {
     "url" : "https:\/\/github.com\/ScriptingApp\/Community-Scripts\/raw\/refs\/heads\/main\/IPA-Tool-3.0.scripting",
     "autoUpdateInterval" : null,
     "hash" : "9cb7d9787e62ec32334a16798aa11521"
   },
-  "version" : "3.0.8",
-  "remoteDefinitionId" : null,
-  "icon" : "iphone",
-  "iconImage" : "",
-  "permissions" : null,
-  "description" : "This script is primarily used to download IPA packages and downgrade apps; to run it, you need auxiliary support such as a Surge module or a Loon plugin — either one is sufficient.",
-  "contributors" : [
-
-  ],
   "runInApp" : false,
+  "icon" : "iphone",
+  "remoteDefinitionId" : null,
   "localizedNames" : {
     "fr" : "Outil IPA",
     "zh" : "IPA工具箱",
@@ -49,5 +40,14 @@
     "en" : "IPATool",
     "zh-Hant" : "IPA 工具箱",
     "ja" : "IPAツール"
-  }
+  },
+  "entry" : "index.tsx",
+  "name" : "IPA-Tool",
+  "color" : "rgba(230, 190, 1,1)",
+  "intentInputTypes" : [
+    "FileURLs",
+    "URLs"
+  ],
+  "description" : "This script is primarily used to download IPA packages and downgrade apps; to run it, you need auxiliary support such as a Surge module or a Loon plugin — either one is sufficient.",
+  "permissions" : null
 }

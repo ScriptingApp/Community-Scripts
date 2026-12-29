@@ -5,7 +5,7 @@ import { ConnectionDiagnostic, diagnosticCode } from "../../../../utils/connecti
 import { PairingChannel, type PairingCredentials } from "./wire"
 import { bounded } from "../stream"
 import { connectTCP } from "../tcp"
-import { connectAlternateTCP, vpnPath, wirelessPath } from "../paths/wireless"
+import { connectAlternateTCP, vpnLoopback, vpnPath, wirelessPath } from "../paths/wireless"
 import type { WirelessPath } from "../paths/types"
 import type { RSDConnection } from "../connection"
 
@@ -15,6 +15,10 @@ export const samePairingTarget = (cached: PairingTarget | undefined, target: Pai
 
 const serviceType = "_remotepairing._tcp"
 const cachedAttemptTimeout = 1500
+const scanBatchSize = 64
+const scanConnectTimeout = 200
+const scanProbeTimeout = 500
+const permissionErrors = new Set<string | number>(["SCRIPT_API_ACCESS_DENIED", "RSD_PERMISSION_DENIED", "ERR_PRO_REQUIRED"])
 const encoder = new TextEncoder()
 const decoder = new TextDecoder()
 const mask = (1n << 64n) - 1n
@@ -74,7 +78,7 @@ const matchAdvertisement = (irk: string | undefined, signal: AbortSignal) => {
       else resolve(result)
     }
     const failed = (error?: unknown, stop = false) => {
-      const denied = ["SCRIPT_API_ACCESS_DENIED", "RSD_PERMISSION_DENIED", "ERR_PRO_REQUIRED"].includes(String(diagnosticCode(error)))
+      const denied = permissionErrors.has(diagnosticCode(error))
       if (denied || stop) finish(undefined, denied ? new Error("RSD_PERMISSION_DENIED", { cause: error }) : undefined)
     }
     const cancel = () => finish()
@@ -120,11 +124,12 @@ const matchAdvertisement = (irk: string | undefined, signal: AbortSignal) => {
 const verificationSteps = { tcp: 0, probe: 1, verification: 2 }
 const unreachableRouteCodes = new Set(["ENETDOWN", "ENETUNREACH", "EHOSTUNREACH"])
 type VerificationStep = keyof typeof verificationSteps
-type DiscoverySource = "cache" | "bonjour"
+type DiscoverySource = "cache" | "bonjour" | "scan"
 type DiscoveryFailure = (step: VerificationStep, error: unknown) => void
 type VerificationOptions = {
   connection?: RSDConnection
   deadline?: number
+  probeTimeout?: number
   verifyAfterConnect?: () => Promise<boolean>
 }
 
@@ -133,7 +138,7 @@ const remaining = (deadline: number | undefined, limit: number) =>
 
 const verifyTarget = async (
   record: PairingCredentials, target: PairingTarget, signal: AbortSignal, onFailure: DiscoveryFailure,
-  { connection, deadline, verifyAfterConnect }: VerificationOptions = {},
+  { connection, deadline, probeTimeout = 6000, verifyAfterConnect }: VerificationOptions = {},
 ) => {
   let channel: PairingChannel | undefined
   let step: VerificationStep = "tcp"
@@ -144,7 +149,7 @@ const verifyTarget = async (
       return
     }
     step = "probe"
-    await bounded(channel.probe(), remaining(deadline, 6000), signal)
+    await bounded(channel.probe(), remaining(deadline, probeTimeout), signal)
     signal.throwIfAborted()
     step = "verification"
     await bounded(channel.validate(record), remaining(deadline, 20_000), signal)
@@ -180,8 +185,7 @@ export const findPairedChannel = async (
   let source: DiscoverySource = cached ? "cache" : "bonjour"
   let failure: { step: VerificationStep; error: unknown; source: DiscoverySource } | undefined
   const reportFailure: DiscoveryFailure = (step, error) => {
-    if (["SCRIPT_API_ACCESS_DENIED", "RSD_PERMISSION_DENIED", "ERR_PRO_REQUIRED"].includes(String(diagnosticCode(error))))
-      throw new Error("RSD_PERMISSION_DENIED", { cause: error })
+    if (permissionErrors.has(diagnosticCode(error))) throw new Error("RSD_PERMISSION_DENIED", { cause: error })
     if (failure && verificationSteps[step] < verificationSteps[failure.step]) return
     failure = { step, error, source }
   }
@@ -216,4 +220,69 @@ export const findPairedChannel = async (
       : signal.aborted ? "RSD_TRANSPORT_TIMEOUT" : failure?.error ?? "RSD_PAIRING_ENDPOINT_NOT_FOUND"
     throw new Error(code, { cause: new ConnectionDiagnostic(phase, reason, { attempts, source: failure?.source ?? source }) })
   }
+}
+
+export const findPairingEnrollmentChannel = async (record: PairingCredentials, signal: AbortSignal) => {
+  const { primaryHost: host, pairingPorts: { first, last } } = vpnLoopback
+  let attempts = 0
+  let source: DiscoverySource = "scan"
+  let failure: { step: VerificationStep; error: unknown; source: DiscoverySource } | undefined
+  const reportFailure: DiscoveryFailure = (step, error) => {
+    const code = diagnosticCode(error)
+    if (permissionErrors.has(code)) throw new Error("RSD_PERMISSION_DENIED", { cause: error })
+    if (code === "RSD_PAIRING_REJECTED" || step === "tcp" && unreachableRouteCodes.has(String(code)))
+      throw new Error(code === "RSD_PAIRING_REJECTED" ? code : "RSD_PAIRING_UNREACHABLE", {
+        cause: new ConnectionDiagnostic(step, error, { attempts, source }),
+      })
+    if (failure && verificationSteps[step] < verificationSteps[failure.step]) return
+    failure = { step, error, source }
+  }
+  const verifyPorts = async (ports: number[]) => {
+    signal.throwIfAborted()
+    attempts += ports.length
+    const results = await Promise.allSettled(ports.map(async port => ({
+      port, connection: await connectTCP(host, port, scanConnectTimeout, signal),
+    })))
+    const connected = results.flatMap(result => result.status === "fulfilled" ? [result.value] : [])
+    try {
+      signal.throwIfAborted()
+      for (const result of results) {
+        if (result.status === "rejected") reportFailure("tcp", result.reason)
+      }
+      for (let next = connected.shift(); next; next = connected.shift()) {
+        const { port, connection } = next
+        const found = await verifyTarget(record, { host, port }, signal, reportFailure,
+          { connection, probeTimeout: scanProbeTimeout })
+        if (found) return found
+      }
+    } finally {
+      await Promise.allSettled(connected.map(({ connection }) => connection.close()))
+    }
+  }
+
+  const preferred = await verifyPorts([first])
+  if (preferred) return preferred
+  const retryFirst = failure?.step !== "verification" &&
+    ["RSD_TRANSPORT_TIMEOUT", "ETIMEDOUT"].includes(String(diagnosticCode(failure?.error)))
+  source = "bonjour"
+  const advertisement = await matchAdvertisement(record.altIrk, signal)
+  signal.throwIfAborted()
+  const advertisedTarget = advertisement && (advertisement.port !== first || retryFirst)
+    ? { host, port: advertisement.port } : undefined
+  attempts += advertisedTarget ? 1 : 0
+  const advertised = advertisedTarget && await verifyTarget(record, advertisedTarget, signal, reportFailure)
+  if (advertised) return advertised
+
+  source = "scan"
+  for (let start = first + 1; start <= last; start += scanBatchSize) {
+    const count = Math.min(scanBatchSize, last - start + 1)
+    const ports = Array.from({ length: count }, (_, index) => start + index)
+      .filter(port => port !== advertisement?.port)
+    const found = await verifyPorts(ports)
+    if (found) return found
+  }
+  throw new Error("RSD_PAIRING_UNREACHABLE", {
+    cause: new ConnectionDiagnostic(failure?.step ?? "discovery",
+      failure?.error ?? "RSD_PAIRING_ENDPOINT_NOT_FOUND", { attempts, source: failure?.source ?? source }),
+  })
 }

@@ -1,5 +1,5 @@
 import { AppResources } from "../../../constants/AppResources"
-import { clearLocalResource, readLocalResource, writeLocalResource } from "../../../utils/localAppResources"
+import { readLocalResource, writeLocalResource } from "../../../utils/localAppResources"
 import { parseBinary, parseXML } from "../../../utils/plist/plist-parser"
 import type { PairingKind } from "../routes"
 import { isPairingTarget, type PairingTarget } from "../transport/pairing/discovery"
@@ -102,4 +102,4 @@ export const readPairingTarget = () => {
 }
 
 export const savePairingTarget = (target: PairingTarget) => writeLocalResource(AppResources.rsdTarget, target)
-export const clearPairingTarget = () => clearLocalResource(AppResources.rsdTarget)
+export const clearPairingTarget = () => writeLocalResource(AppResources.rsdTarget, null)

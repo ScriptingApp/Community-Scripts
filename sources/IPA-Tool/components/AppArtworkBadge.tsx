@@ -1,9 +1,10 @@
 import { RoundedRectangle, Text, ZStack } from "scripting"
+import { tr } from "../localization"
 
-export function AppArtworkBadge({ text, accessibilityLabel, size = "regular" }: {
+export function AppArtworkBadge({ text, accessibilityLabel, size }: {
   text: string
   accessibilityLabel: string
-  size?: "regular" | "large"
+  size: "regular" | "large"
 }) {
   const large = size === "large"
   const height = large ? 26 : 22
@@ -17,4 +18,16 @@ export function AppArtworkBadge({ text, accessibilityLabel, size = "regular" }: 
         fixedSize offset={{ x: -0.5, y: 0 }}>{text}</Text>
     </ZStack>
   )
+}
+
+export const appArtworkBadgeOverlay = (kind: "mac" | "tf") => {
+  const mac = kind === "mac"
+  return {
+    alignment: "bottomTrailing" as const,
+    content: <AppArtworkBadge
+      text={mac ? tr("Mac") : tr("TF")}
+      accessibilityLabel={mac ? tr("Mac 应用") : tr("TestFlight 安装包")}
+      size={mac ? "large" : "regular"}
+    />,
+  }
 }

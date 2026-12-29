@@ -1,15 +1,19 @@
 import { AbortController } from "scripting"
-import { currentStoreAccount, storeAccountRevision } from "../appleStore/runtime/storeAccounts"
+import { currentStoreAccount, storeAccountRevision, storefrontCode } from "../appleStore/runtime/storeAccounts"
 import { PLATFORM, type Store } from "../../constants/Platform"
-import { formatLookupApp, StoreService } from "../appleStore"
+import { StoreService } from "../appleStore"
+import { AppInfoError } from "../appleStore/runtime/errors"
+import { formatITunesApp } from "../appleStore/runtime/itunesCard"
 import { getAppCardCache, putAppCardCache } from "../../modules/AppCardCacheDB"
 
-import type { AppInfo, AppLookupKind, AppSearchSuccess } from "../../types/appStore"
+import type { AppCardDetails, AppInfo, AppLookupKind, AppSearchSuccess } from "../../types/appStore"
 import { tr } from "../../localization"
 import { captureCacheWrite } from "../../utils/cacheWriteScope"
+import { countryCodeToStoreId } from "../../utils/countries"
 
 interface ApiGetAppInfoOptions {
   signal?: AbortController["signal"]
+  freshLatest?: boolean
 }
 
 type VersionId = string | number | undefined
@@ -38,10 +42,10 @@ export const formatAppInfoCard = (appInfo: AppInfo): AppSearchSuccess => ({
   minimumOsVersion: appInfo.minimumOsVersion,
   currency: appInfo.currency,
   externalVersionId: appInfo.externalVersionId,
+  lookupKind: appInfo.lookupKind,
 })
 
-/** 通过 App ID、平台和国家获取平台卡片数据，并缓存成功结果或 null。 */
-export const apiGetPlatformApp = async ({
+const getPlatformApp = async ({
   appId,
   store,
   signal,
@@ -58,38 +62,57 @@ export const apiGetPlatformApp = async ({
   return data
 }
 
-/** 缓存优先；只有需要识别平台时才补查缺少类型的卡片。 */
+/** 按地区一次读取一批商店卡片资料；缓存不可用时按未命中处理。 */
+export const apiReadAppCardDetails = (appIds: readonly string[], country: string) =>
+  getAppCardCache(appIds, country).catch(() => new Map<string, AppCardDetails>())
+
+const getOwnedAppCard = async (
+  appId: string,
+  country: string,
+  revision: number,
+  signal?: AbortController["signal"],
+) => {
+  if (storeAccountRevision() !== revision) return
+  const storefront = countryCodeToStoreId(country.trim().toUpperCase())
+  const account = currentStoreAccount()
+  if (!storefront || !account || storefrontCode(account.storefrontId) !== storefront) return
+
+  const info = await StoreService.getAppInfo({
+    salableAdamId: appId,
+    externalVersionId: undefined,
+    options: { signal, allowPurchase: false },
+  }).catch(error => {
+    if (error instanceof AppInfoError) return undefined
+    throw error
+  })
+  if (info?.storefrontId !== storefront || String(info.appId) !== appId || storeAccountRevision() !== revision) return
+  return formatAppInfoCard(info)
+}
+
+/** 查询缺失的商店详情；公开接口无结果时只用已有许可查官方资料。 */
 export const apiGetLookupApp = async (
   appId: string,
   country: string,
   signal?: AbortController["signal"],
-  needsPlatform = false,
 ): Promise<AppSearchSuccess | { lookupKind: AppLookupKind }> => {
+  signal?.throwIfAborted()
+  const revision = storeAccountRevision()
   const cacheWrite = captureCacheWrite("appCards")
-  const cached = await getAppCardCache(appId, country).catch(() => null)
+  const results = await StoreService.lookupApp(appId, country, signal)
   signal?.throwIfAborted()
-  if (cached && (!needsPlatform || cached.lookupKind !== undefined)) return cached
-
-  const results = await StoreService.lookupApp(appId, country, signal).catch(error => {
-    if (!cached || signal?.aborted) throw error
-    return undefined
-  })
+  const lookup = results.find(item => String(item.trackId) === appId)
+  const details = lookup ? formatITunesApp(lookup) : await getOwnedAppCard(appId, country, revision, signal)
   signal?.throwIfAborted()
-  if (!results && cached) return cached
-  const lookup = results?.find(item => String(item.trackId) === appId)
-  const card = lookup ? formatLookupApp(lookup, appId) : cached ?? await StoreService.getAppInfo({
-    salableAdamId: appId,
-    externalVersionId: undefined,
-    options: { signal },
-  }).then(formatAppInfoCard).catch(() => undefined)
+  if (!details) return { lookupKind: "unknown" }
+  const card = { ...details, lookupKind: details.lookupKind ?? "unknown" }
+  const { id, name, icon, size, lookupKind } = card
+  const shared = lookup ? card : { id, name, icon, size, lookupKind }
+  await cacheWrite.write(() => putAppCardCache([shared], country, signal)).catch(() => undefined)
   signal?.throwIfAborted()
-  if (!card) return { lookupKind: "unknown" }
-  const data = { ...card, lookupKind: card.lookupKind ?? "unknown" } satisfies AppSearchSuccess
-  await cacheWrite.write(() => putAppCardCache(data, country)).catch(() => undefined)
-  return data
+  return card
 }
 
-/** 通过 App ID 和版本 ID 获取官方 AppInfo，并缓存成功结果。 */
+/** 获取官方 AppInfo；实时 App ID 搜索不读写内存结果。 */
 const appCacheInfo = async (
   id: string,
   versionId: VersionId,
@@ -103,19 +126,19 @@ const appCacheInfo = async (
     appInfoCacheRevision = context.revision
   }
   const cacheKey = JSON.stringify([context.account, id, versionId])
-  const cached = appInfoCache.get(cacheKey)
+  const cached = options?.freshLatest ? undefined : appInfoCache.get(cacheKey)
 
   if (cached) return cached
 
   const data = await StoreService.getAppInfo({
     salableAdamId: Number(id),
     externalVersionId: versionId,
-    options,
+    options: { signal: options?.signal },
   })
 
   assertAppInfoAccount(context)
   options?.signal?.throwIfAborted()
-  appInfoCache.set(cacheKey, data)
+  if (!options?.freshLatest) appInfoCache.set(cacheKey, data)
   return data
 }
 
@@ -123,12 +146,13 @@ const appCacheInfo = async (
 const getPlatformVersionIdSafely = async (
   appId: string,
   store: Store,
-  signal?: AbortController["signal"],
+  options?: ApiGetAppInfoOptions,
 ): Promise<VersionId> => {
+  const { signal, freshLatest } = options ?? {}
   try {
-    const data = await apiGetPlatformApp({ appId, store, signal })
-    const versionId = data?.externalVersionId
-    return versionId
+    const params = { appId, store, signal }
+    const data = await (freshLatest ? StoreService.getPlatformApp(params) : getPlatformApp(params))
+    return data?.externalVersionId
   } catch (error) {
     // 竞速胜出后必须继续传播取消，不能把取消当成平台接口失败。
     if (signal?.aborted) throw error
@@ -179,7 +203,7 @@ const guardVersionId = async (
   const platformVersionId = await getPlatformVersionIdSafely(
     appId,
     store,
-    options?.signal,
+    options,
   )
 
   // 平台接口获取到版本 ID，说明当前平台存在可用版本。

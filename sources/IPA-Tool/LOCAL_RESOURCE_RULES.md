@@ -16,7 +16,9 @@ constants/AppResources.ts
 
 iCloud 配置存档也在 `AppResources` 登记，但不参与 `ResettableResources`。`services/configurationSync.ts` 的白名单只引用现有资源名；云端快照使用可同步的 Keychain 项，恢复时写回各原有本地位置。本机最近一次恢复记录不随存档同步，只随本机完整重置清除。清除云端存档不会调用本机重置。
 
-已购 DAAP 与 Commerce 缓存分别登记为 `purchasedDaapCache` 和 `purchasedCommerceCache`，共用本机 `ipa_apps.db`。DAAP 每个账号和地区一行，Commerce 每个账号、地区和年份一行；只存精简 App 列表，空列表也保存。中断时保留已写入年份，不写入部分年份或订单标记。删除单个账号清除其两路缓存，完整重置清空两表；不纳入 iCloud 存档。
+商店搜索与已购共享 `appCardCache`，按 App ID 和地区只存卡片用到的名称、图标 URL、分类、价格、大小、评分和规范化的 `lookupKind`。只补缺，不保存或读取 `version`、`externalVersionId`。旧行按未命中处理，不迁移。TestFlight 和下载页不使用该表，只复用公共图标缓存。
+
+已购 DAAP 与 Commerce 缓存分别登记为 `purchasedDaapCache` 和 `purchasedCommerceCache`，共用本机 `ipa_apps.db`。DAAP 每个账号和地区一行，Commerce 每个账号、地区和年份一行；保存购买日期、显示版本和精简卡片资料，不保存用于下载的 Version ID。空列表也保存；中断时保留已写入年份，不写入部分年份或订单标记。删除单个账号清除其两路缓存，完整重置清空两表；不纳入 iCloud 存档。
 
 DAAP 签名请求另存本机 Keychain 的 `purchaseHistoryRequestCache`。只存 `byDeviceAccount` 格式，键为规范化 GUID 和账号的 MD5，内容是 `items` 的 URL、请求体、签名和修订号，不含 CK。首次访问旧格式时直接清除，不迁移，不触及 SQLite 已购清单或 SAP 签名缓存。
 
@@ -113,8 +115,6 @@ export const ResettableResources = [
   "downloadConfig",
   /** 下载任务。 */
   "downloadTasks",
-  /** IPA 媒体信息。 */
-  "ipaMediaInfo",
   /** Apple 账号、会话和当前账号 ID。 */
   "appleStoreAccounts",
   /** Apple 请求设备标识。 */
@@ -146,7 +146,7 @@ export const ResettableResources = [
 - **应用图标**：按实际有图片的共享图标行计数，清除图片和主色。本地 IPA 内嵌图标不参与。
 - **已购列表**：同时清除 DAAP 与 Commerce；账号和 App ID 分别全局去重，不按地区、来源或年份重复计数。
 - **版本缓存**：分别统计 iOS 和 tvOS 已缓存的 App。
-- **App 资料缓存**：按 App ID 和地区统计。TestFlight 目录不参与。
+- **App 资料缓存**：按 App ID 和地区统计搜索与已购共享的资料表；不清除已购快照或独立图标表。
 
 只在清理卡片出现时查询数量。清理和统计由本地资源工具执行，设置组件不读写表；各组独立报告统计错误，查询失败仍可清理，清理后只重新统计受影响的明细。不清理账号、会话、配对、设置、下载任务及材料、成品包或 iCloud 存档。
 

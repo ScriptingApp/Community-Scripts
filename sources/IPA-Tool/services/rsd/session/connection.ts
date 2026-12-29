@@ -7,7 +7,9 @@ import {
 } from "./pairingStore"
 import { pairingPaths, type PairingKind, type RsdService } from "../routes"
 import type { RSDConnection } from "../transport/connection"
-import { findPairedChannel, samePairingTarget, type PairingTarget } from "../transport/pairing/discovery"
+import {
+  findPairedChannel, findPairingEnrollmentChannel, samePairingTarget, type PairingTarget,
+} from "../transport/pairing/discovery"
 import type { PairingCredentials } from "../transport/pairing/wire"
 import { bounded } from "../transport/stream"
 import { RsdWorker, supportsRsdWorker } from "../transport/worker/client"
@@ -439,15 +441,15 @@ export const createRsdConnection = <Service extends RsdService,>(
     await reset()
   })
 
-  const verifyPairing = async (record: StoredPairing, cached: PairingTarget | undefined, signal: AbortSignal) => {
+  const verifyPairing = async (record: StoredPairing, signal: AbortSignal) => {
     if (record.classic) {
       const verified = await openSession({ classic: record.classic }, signal, { phase: "classic-session", attempts: 0 })
       await verified.worker.close()
     }
     if (record.identifier === undefined) return
-    const { channel, target } = await findPairedChannel(record, cached, signal)
+    const { channel, target } = await findPairingEnrollmentChannel(record, signal)
     await channel.close()
-    return { host: target.host, port: target.port }
+    return target
   }
 
   const validatePairing = async (record: StoredPairing, signal: AbortSignal) => {
@@ -455,15 +457,20 @@ export const createRsdConnection = <Service extends RsdService,>(
     const merged = record.identifier === undefined ? { ...current, ...record }
       : { ...record, ...(current?.classic && !record.classic && { classic: current.classic }) }
     const unchanged = samePairing(merged, current)
-    const remoteUnchanged = sameRemotePairing(merged, current)
-    const cached = remoteUnchanged ? readPairingTarget() : undefined
-    const target = await verifyPairing(record, cached, signal)
+    const target = await verifyPairing(record, signal)
     signal.throwIfAborted()
-    if (unchanged && target && !samePairingTarget(cached, target)) savePairingTarget(target)
+    const previousTarget = target && readPairingTarget()
+    const nextTarget = target && !samePairingTarget(previousTarget, target) ? target : undefined
+    if (nextTarget && !savePairingTarget(nextTarget)) throw new Error("RSD_PAIRING_STORE_FAILED")
     if (unchanged) return
-    savePairing(merged)
-    if (!remoteUnchanged) clearPairingTarget()
-    if (target) savePairingTarget(target)
+    try {
+      savePairing(merged)
+    } catch (error) {
+      if (nextTarget && !(previousTarget ? savePairingTarget(previousTarget) : clearPairingTarget()))
+        throw new Error("RSD_PAIRING_STORE_FAILED", { cause: error })
+      throw error
+    }
+    if (!target && !sameRemotePairing(merged, current)) clearPairingTarget()
     await invalidatePairing()
   }
 

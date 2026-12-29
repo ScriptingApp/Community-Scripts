@@ -1,14 +1,8 @@
-import type { AppSearchResponse } from "../../../types/appStore"
+import { TV_SEARCH_ENTITY, type AppSearchResponse, type SearchEntity } from "../../../types/appStore"
 import type { SearchQuery } from "../../../services/api/search"
 
 export const DEFAULT_SEARCH_COUNT = 10
-export type SearchEntity =
-  | "software"
-  | "iPadSoftware"
-  | "desktopSoftware"
-  | "software,tvSoftware"
 export const DEFAULT_SEARCH_ENTITY: SearchEntity = "software"
-export const TV_SEARCH_ENTITY: SearchEntity = "software,tvSoftware"
 export const isTvSearchEntity = (entity: SearchEntity) => entity === TV_SEARCH_ENTITY
 export const MAX_SKELETON_COUNT = 30
 

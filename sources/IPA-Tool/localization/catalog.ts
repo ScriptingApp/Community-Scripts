@@ -31,7 +31,6 @@ export const messages = {
   "已加入下载任务": ["已加入下載任務", "Added to Downloads"],
   "请先登录": ["請先登入", "Sign in first."],
   "未登录": ["未登入", "Signed out"],
-  "无效的 App 卡片缓存": ["無效的 App 卡片快取", "Invalid app card cache."],
   "清理下载材料失败：{0}": ["清理下載材料失敗：{0}", "Could not clean up download materials: {0}"],
   "商店下载响应缺少有效授权材料": ["商店下載回應缺少有效授權材料", "The App Store download response is missing valid authorization data."],
   "缺少有效的商店下载授权，请删除任务后重新下载": ["缺少有效的商店下載授權，請刪除任務後重新下載", "Valid App Store download authorization is missing. Delete the task and download it again."],

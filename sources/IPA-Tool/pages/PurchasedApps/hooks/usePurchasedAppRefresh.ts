@@ -1,20 +1,14 @@
 import { useEffect, useState } from "scripting"
 import type { RegisterPurchasedAppUpdate } from "../model/types"
 
-/** 卡片资料与平台操作分开订阅，只更新当前 App 的对应部位。 */
-export const usePurchasedAppRefresh = (
-  appId: string,
-  registerUpdate: RegisterPurchasedAppUpdate,
-  channel: "details" | "platform" = "details",
-) => {
+/** 补齐资料后仅更新当前卡片，沿用原位过渡。 */
+export const usePurchasedAppRefresh = (appId: string, registerUpdate: RegisterPurchasedAppUpdate) => {
   const [, refresh] = useState(0)
 
   useEffect(
-    () => registerUpdate(appId, change => {
-      const shouldRefresh = channel === "platform" ? change.lookupKind !== undefined
-        : Object.keys(change).some(key => key !== "lookupKind")
-      if (shouldRefresh) void withAnimation(() => refresh(value => value + 1))
+    () => registerUpdate(appId, () => {
+      void withAnimation(() => refresh(value => value + 1))
     }),
-    [appId, registerUpdate, channel],
+    [appId, registerUpdate],
   )
 }

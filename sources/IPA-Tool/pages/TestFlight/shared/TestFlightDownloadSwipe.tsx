@@ -9,8 +9,9 @@ import { getTestFlightDownloadEnvironment } from "../../../hooks/useTestFlightPr
 import { switchTab, Tab } from "../../../hooks/useTabs"
 import { downloadFocus } from "../../Download/store/focus"
 import { ensureDevicePairing } from "../../../components/DevicePairing/pairingPrompt"
+import { stackDeleteSwipeAppearance } from "../../../components/SwipeActionStyle"
 
-const swipeActionInsets = { top: 6, bottom: 22 }
+const swipeActionInset = 14
 
 export const activeTestFlightDownloadOwner = (state?: Partial<DownloadTaskState>) =>
   state?.down?.tf && state.status !== "completed" && state.status !== "deleted" ? state.down.accountEmail : undefined
@@ -52,15 +53,15 @@ export const testFlightDownloadRemoval = (account: string, appId: string, build?
 export const testFlightDownloadSwipeModifiers = (account: string, appId: string, build?: TestFlightBuild, useTaskOwner = false,
   extra?: VirtualNode, popover?: CommonViewProps["popover"]) => {
   const row = modifiers()
-    .padding(swipeActionInsets)
+    .padding({ vertical: swipeActionInset })
     .trailingSwipeActions({
       allowsFullSwipe: false,
       actions: [
-        <Button title="" systemImage="trash" imageScale="small" tint="systemRed"
+        <Button {...stackDeleteSwipeAppearance()}
           accessibilityLabel={tr("删除下载任务")} action={testFlightDownloadRemoval(account, appId, build, useTaskOwner)} />,
         ...(extra ? [extra] : []),
       ],
     })
-    .padding({ top: -swipeActionInsets.top, bottom: -swipeActionInsets.bottom })
+    .padding({ vertical: -swipeActionInset })
   return popover ? row.popover(popover) : row
 }

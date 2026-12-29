@@ -3,14 +3,17 @@ import { diagnosticCode } from "../../../../utils/connectionDiagnostics"
 import { connectTCP } from "../tcp"
 import type { WirelessPath } from "./types"
 
-const vpnHost = "10.7.0.1"
-const alternateVpnHost = "10.7.0.2"
+export const vpnLoopback = {
+  primaryHost: "10.7.0.1",
+  alternateHost: "10.7.0.2",
+  pairingPorts: { first: 49152, last: 51200 },
+} as const
 
 export const wirelessPath = (host: string): WirelessPath => ({
-  kind: "wireless", host, ...(host === vpnHost && { alternateHosts: [alternateVpnHost] }),
+  kind: "wireless", host, ...(host === vpnLoopback.primaryHost && { alternateHosts: [vpnLoopback.alternateHost] }),
 })
 
-export const vpnPath = (): WirelessPath => wirelessPath(vpnHost)
+export const vpnPath = (): WirelessPath => wirelessPath(vpnLoopback.primaryHost)
 
 export const connectAlternateTCP = async (primary: WirelessPath, port: number, signal: AbortSignal) => {
   for (const host of primary.alternateHosts ?? []) {

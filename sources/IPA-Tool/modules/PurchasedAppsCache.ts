@@ -1,12 +1,8 @@
 import { AppResources } from "../constants/AppResources"
 import type { OwnedAppRecord } from "../services/appleStore/types"
-import { isAppLookupKind, type AppSearchSuccess } from "../types/appStore"
+import { isAppLookupKind, type AppCardDetails, type AppSearchSuccess } from "../types/appStore"
 
-export type PurchasedAppCardFields = Pick<
-  AppSearchSuccess,
-  "name" | "icon" | "category" | "version" | "size" | "price"
-  | "averageUserRating" | "userRatingCount" | "externalVersionId" | "lookupKind"
->
+export type PurchasedAppCardFields = Omit<AppCardDetails, "id"> & Pick<AppSearchSuccess, "version">
 export type PurchasedAppItem = OwnedAppRecord & Partial<PurchasedAppCardFields>
 export type PurchasedCommerceItem = PurchasedAppItem & { commerceYear: number }
 export type PurchasedCommerceYears = ReadonlyMap<number, PurchasedCommerceItem[]>
@@ -24,7 +20,7 @@ const daapTable = AppResources.purchasedDaapCache
 const commerceTable = AppResources.purchasedCommerceCache
 let cacheDatabase: Promise<SQLite.Database> | undefined
 const appIdPattern = /^\d+$/
-const textFields = ["icon", "category", "price", "externalVersionId"] as const
+const textFields = ["icon", "category", "price"] as const
 const numberFields = ["size", "averageUserRating", "userRatingCount"] as const
 const appFields = new Set<string>([
   "id", "bundleID", "name", "version", "purchaseDate", "lookupKind", ...textFields, ...numberFields,

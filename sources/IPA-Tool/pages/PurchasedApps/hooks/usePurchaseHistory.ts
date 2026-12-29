@@ -22,7 +22,7 @@ type Scope = {
   snapshotRead: boolean
   loaded: boolean
   request?: AbortController
-  pending?: PurchasedAppItem[]
+  pending?: PurchasedAppItem[] | string
   scrolling: boolean
   mounted: boolean
   cacheWrite: ReturnType<typeof captureCacheWrite>
@@ -87,32 +87,33 @@ export const usePurchaseHistory = (account: string, country: string) => {
     scope.saveTimer ??= setTimeout(flushCache, cacheBatchMs)
   }, [scope, flushCache])
 
-  const commitList = useCallback((items?: PurchasedAppItem[]) => {
-    if (scope.items === items && !scope.error) return
+  const commitList = useCallback((items?: PurchasedAppItem[], error = "") => {
+    if (scope.items === items && scope.error === error) return
     scope.items = items
-    scope.error = ""
+    scope.error = error
     publish()
   }, [scope, publish])
 
   const applyPending = useCallback(() => {
     const pending = scope.pending
-    if (!pending || scope.scrolling || !isCurrent() || getCurrentTab() !== Tab.Purchased ||
+    if (pending === undefined || scope.scrolling || !isCurrent() || getCurrentTab() !== Tab.Purchased ||
       !scope.cacheWrite.isCurrent()) return
     scope.pending = undefined
-    commitList(pending)
+    if (typeof pending === "string") commitList(undefined, pending)
+    else commitList(pending)
   }, [scope, isCurrent, commitList])
 
   const stageList = useCallback(async () => {
     const { daap, commerceYears, items, cacheWrite } = scope
-    if (!daap) return
+    if (!daap && !commerceYears?.size) return
     scope.pending = undefined
-    const merge = () => mergePurchasedSnapshots(daap, commerceYears, items)
+    const merge = () => mergePurchasedSnapshots(daap ?? emptyItems, commerceYears, items)
     let next: PurchasedAppItem[] | undefined
     if (commerceYears?.size) await Thread.runInBackground(() => {
       next = merge()
     })
     else next = merge()
-    if (!scope.mounted || !isCurrent() || !cacheWrite.isCurrent() ||
+    if (!next || (!daap && !next.length) || !scope.mounted || !isCurrent() || !cacheWrite.isCurrent() ||
       daap !== scope.daap || commerceYears !== scope.commerceYears || next === scope.items) return
     scope.pending = next
     applyPending()
@@ -133,7 +134,7 @@ export const usePurchaseHistory = (account: string, country: string) => {
       },
     }).then(async years => {
       await confirmedEarliestYear
-      if (!active() || years === scope.commerceYears) return
+      if (!scope.daap || !active() || years === scope.commerceYears) return
       scope.commerceYears = years
       return stageList()
     }).catch(() => undefined).finally(() => {
@@ -169,6 +170,7 @@ export const usePurchaseHistory = (account: string, country: string) => {
     const finishCoverage = () => coverage.resolve(undefined)
     controller.signal.addEventListener("abort", finishCoverage)
 
+    if (typeof scope.pending === "string") scope.pending = undefined
     if (scope.error) {
       scope.error = ""
       publish()
@@ -211,9 +213,15 @@ export const usePurchaseHistory = (account: string, country: string) => {
     } catch (error) {
       if (controller.signal.aborted || !isCurrent()) return
       cancelCommerce()
-      if (scope.items) return
-      scope.error = displayError(error, "无法加载购买记录，请重试")
-      publish()
+      if (scope.daap && scope.items) return
+      const message = displayError(error, "无法加载购买记录，请重试")
+      if (!scope.daap && scope.items) {
+        scope.pending = message
+        applyPending()
+        return
+      }
+      if (!scope.daap) scope.pending = undefined
+      commitList(undefined, message)
     } finally {
       finishCoverage()
       controller.signal.removeEventListener("abort", finishCoverage)
@@ -222,7 +230,8 @@ export const usePurchaseHistory = (account: string, country: string) => {
         scope.refreshListeners.forEach(update => update(false))
       }
     }
-  }, [account, country, scope, isCurrent, publish, scheduleCacheWrite, stageList, startCommerce, cancelCommerce])
+  }, [account, country, scope, isCurrent, publish, scheduleCacheWrite, stageList, startCommerce, cancelCommerce,
+    applyPending, commitList])
 
   useEffect(() => {
     scope.mounted = true

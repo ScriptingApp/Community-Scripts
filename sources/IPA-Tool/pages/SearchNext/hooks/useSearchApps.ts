@@ -2,13 +2,13 @@ import { AbortController, useEffect, useRef, useState } from "scripting";
 import { apiSearch } from "../../../services/api";
 import { useAuth } from "../../../hooks/useAuth";
 import { PLATFORM, DEFAULT_STORE_REGION, type Store } from "../../../constants/Platform";
+import type { SearchEntity } from "../../../types/appStore";
 import { storeIdToCode } from "../../../utils/countries";
 import {
   createErrorResult,
   DEFAULT_SEARCH_COUNT,
   DEFAULT_SEARCH_ENTITY,
   isTvSearchEntity,
-  type SearchEntity,
   parseSearchQuery,
   MAX_SKELETON_COUNT,
 } from "../model/searchModel";

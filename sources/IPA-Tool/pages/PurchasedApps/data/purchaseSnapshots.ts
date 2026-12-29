@@ -14,7 +14,7 @@ export const reconcileDaap = (previous: PurchasedAppItem[] | undefined, latest: 
     const cached = byId.get(item.id)
     if (!cached) return item
     if (!item.version || item.version === cached.version) return cached
-    return { ...cached, version: item.version, externalVersionId: undefined }
+    return { ...cached, version: item.version }
   })
 }
 

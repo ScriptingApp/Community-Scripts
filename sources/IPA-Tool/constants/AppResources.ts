@@ -80,8 +80,6 @@ export const AppResources = {
   languagePreference: "storage_language_preference",
   /** 下载任务，保存 URL、任务身份及展示信息；解密／授权材料另存 SQLite。 */
   downloadTasks: "storage_download_tasks",
-  /** IPA 媒体信息。 */
-  ipaMediaInfo: "storage_ipa_media_info",
   appleStoreAccounts: "storage_apple_store_accounts",
   /** TestFlight 登录会话。 */
   testFlightLogin: "storage_testflight_sessions",
@@ -145,8 +143,6 @@ export const ResettableResources = [
   "configurationSyncRestore",
   /** 下载任务及其中保存的 URL。 */
   "downloadTasks",
-  /** IPA 媒体信息。 */
-  "ipaMediaInfo",
   "appleStoreAccounts",
   /** TestFlight 登录会话。 */
   "testFlightLogin",

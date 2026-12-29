@@ -11,7 +11,13 @@ export const diagnosticCode = (error: unknown) => {
   return [failure?.name, error].find((value): value is string => typeof value === "string" && safeErrorName.test(value)) ?? "unknown"
 }
 
-type DiagnosticContext = { attempts?: number; source?: "cache" | "bonjour"; errno?: number; directCandidate?: number; exitCode?: number }
+type DiagnosticContext = {
+  attempts?: number
+  source?: "cache" | "bonjour" | "scan"
+  errno?: number
+  directCandidate?: number
+  exitCode?: number
+}
 
 export class ConnectionDiagnostic {
   readonly reason: ReturnType<typeof diagnosticCode>

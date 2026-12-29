@@ -1,4 +1,5 @@
 import { Button, VStack, type VirtualNode, type VStackProps } from "scripting"
+import { stackDeleteSwipeAppearance } from "../../../components/SwipeActionStyle"
 import { getAppState, useAppsHook, type DownloadTaskState } from "../../../hooks/useAppsState"
 import { removeDownloadTask } from "../../../services/downloadService"
 import { tr } from "../../../localization"
@@ -19,7 +20,7 @@ export default function PurchasedAppSwipe({ id, account, downloadAction, childre
   }
   const actions = [
     ...(downloadAction ? [downloadAction] : []),
-    ...(removable ? [<Button title="" systemImage="trash" imageScale="small" tint="systemRed"
+    ...(removable ? [<Button {...stackDeleteSwipeAppearance()}
       accessibilityLabel={tr("删除下载任务")} action={remove} />] : []),
   ]
 

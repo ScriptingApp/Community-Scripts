@@ -7,7 +7,9 @@ import { isAppSearchSuccess } from "../../../types/appStore"
 import { useAppVersionSelection } from "../store/useAppVersionSelection"
 import { formatSize } from "../../../utils"
 import StarRating from "../../../components/StarRating"
+import { appArtworkBadgeOverlay } from "../../../components/AppArtworkBadge"
 import { useStoreCardActions } from "../../../components/StoreAppActions"
+import { swipeActionButtonStyle } from "../../../components/SwipeActionStyle"
 import CachedAppArtwork from "../../../components/CachedAppArtwork"
 import CachedAppIconAccent from "../../../components/CachedAppIconAccent"
 import { AppConfig } from "../../../constants/AppConfig"
@@ -41,7 +43,8 @@ const cardStyle = {
 
 function SearchResultDeleteAction({ id, label }: { id: string; label: string }) {
   const { removeTask } = useDownload(id)
-  return <Button title="" systemImage="trash" tint="systemRed" accessibilityLabel={label} action={removeTask} />
+  return <Button {...swipeActionButtonStyle} systemImage="trash" tint="systemRed"
+    accessibilityLabel={label} action={removeTask} />
 }
 
 function SearchResultError({ title, message }: { title: string; message: string }) {
@@ -83,7 +86,7 @@ export default function SearchResultRow({ card, listRowInsets, onOpenHistory, on
   ))
   const downloadVersion = explicitSelection?.[0] ?? requestedVersion ?? selectedVersion?.internalVersion ?? result?.externalVersionId
   const request = result && { id: result.id, name: result.name, icon: result.icon, internalVersion: downloadVersion, store }
-  const { button: downloadButton, downloadAction } = useStoreCardActions(request)
+  const { button: downloadButton, downloadAction } = useStoreCardActions(request, "list")
   const displayVersion = explicitSelection
     ? (explicitSelection[1] === "????" ? explicitSelection[0] : explicitSelection[1])
     : selectedVersion?.bestChoice || result?.version || ""
@@ -111,7 +114,7 @@ export default function SearchResultRow({ card, listRowInsets, onOpenHistory, on
         actions: result ? [
           <SearchResultDeleteAction id={result.id} label={tr("删除下载任务")} />,
           ...(downloadAction ? [downloadAction] : []),
-          <Button key="purchase" title="" systemImage="cart.badge.plus" tint="systemBlue"
+          <Button {...swipeActionButtonStyle} key="purchase" systemImage="cart.badge.plus" tint="systemYellow"
             accessibilityLabel={tr("购买")} action={() => onPurchase(result.id)} />,
         ] : [],
       }}
@@ -167,17 +170,18 @@ export default function SearchResultRow({ card, listRowInsets, onOpenHistory, on
             />
             <HStack spacing={16}>
               <HStack padding={{ trailing: -20 }}>
-                <CachedAppArtwork iconUrl={iconUrl} size={iconSize} cornerRadius={iconRadius} />
+                <CachedAppArtwork iconUrl={iconUrl} size={iconSize} cornerRadius={iconRadius}
+                  overlay={result?.lookupKind === "mac-software" ? appArtworkBadgeOverlay("mac") : undefined} />
                 <VStack alignment="leading" spacing={4} redacted={placeholder} accessibilityHidden={loading}>
                   <HStack spacing={4}>
                     <GlassTag foregroundStyle={price && !isFree ? paidPriceTint : freePriceTint}>
-                      {isFree ? tr("免费") : price ?? "Price placeholder"}
+                      {isFree ? tr("免费") : result ? price ?? "—" : "Price placeholder"}
                     </GlassTag>
                     <GlassTag>{result ? result.category ?? "" : "Category placeholder"}</GlassTag>
                   </HStack>
                   <HStack spacing={4}>
                     <GlassTag>{result ? displayVersion : "Version placeholder"}</GlassTag>
-                    <GlassTag>{result ? formatSize(result.size) : "Size placeholder"}</GlassTag>
+                    <GlassTag>{result ? formatSize(result.size ?? 0) : "Size placeholder"}</GlassTag>
                   </HStack>
                   <HStack spacing={4} clipped>
                     <StarRating score={result?.averageUserRating ?? 0} size="medium" />

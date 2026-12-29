@@ -1,5 +1,5 @@
 export { AuthService } from "./domains/AuthService"
-export { formatLookupApp, StoreService } from "./domains/StoreService"
+export { StoreService } from "./domains/StoreService"
 export { VersionService } from "./domains/VersionService"
 export { ThirdPartyService } from "./domains/ThirdPartyService"
 export { TestFlightService } from "./domains/TestFlightService"

@@ -2,6 +2,7 @@ import { Button, HStack, Spacer, Text, useMemo, VStack, type CommonViewProps } f
 import type { MergedItem } from "../hooks/useDownloadItems";
 import { AppConfig } from "../../../constants/AppConfig";
 import { AppIconAccentBackground } from "../../../components/AppIconStyle";
+import { swipeActionButtonStyle } from "../../../components/SwipeActionStyle";
 import { getProgress } from "../../../hooks/useAppsState";
 import { useCachedAppIconColors } from "../../../hooks/useCachedAppIcon";
 import { tr } from "../../../localization";
@@ -43,12 +44,12 @@ export default function DownloadRow({ item, labels, insets, onInstall, onDelete,
         listRowBackground={<></>}
         listRowSeparator="hidden"
         trailingSwipeActions={{ actions: [
-          <Button key="delete" title="" systemImage="trash" tint="red"
+          <Button {...swipeActionButtonStyle} key="delete" systemImage="trash" tint="red"
             accessibilityLabel={labels.delete} action={() => onDelete([item])} />,
           ...(isCompleted ? [
-            <Button key="decrypt" title="" systemImage="lock.open" tint="systemIndigo"
+            <Button {...swipeActionButtonStyle} key="decrypt" systemImage="lock.open" tint="systemIndigo"
               accessibilityLabel={labels.decrypt} action={() => onDecrypt(item)} />,
-            <Button key="export" title="" systemImage="square.and.arrow.up"
+            <Button {...swipeActionButtonStyle} key="export" systemImage="square.and.arrow.up"
               tint={{ light: "rgba(0,0,0,0.04)", dark: "rgba(255,255,255,0.18)" }}
               accessibilityLabel={labels.exportIPA} action={() => onExport(item)} />,
           ] : []),
