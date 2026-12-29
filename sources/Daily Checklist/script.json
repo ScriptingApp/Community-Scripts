@@ -1,0 +1,42 @@
+{
+  "version": "1.0.0",
+  "contributors": [],
+  "runInApp": false,
+  "name": "Daily Checklist",
+  "intentInputTypes": [],
+  "iconImage": null,
+  "remoteResource": null,
+  "permissions": null,
+  "color": "rgba(102, 196, 235,1)",
+  "localizedNames": {
+    "de": "",
+    "it": "",
+    "es": "",
+    "fr": "",
+    "pt": "",
+    "ru": "",
+    "ja": "",
+    "zh": "",
+    "en": "Daily Checklist"
+  },
+  "remoteDefinitionId": null,
+  "localizedDescriptions": {
+    "it": "",
+    "en": "Daily checklist widget with extra tasks by weekday",
+    "es": "",
+    "zh": "",
+    "pt": "",
+    "ja": "",
+    "de": "",
+    "fr": "",
+    "ru": ""
+  },
+  "description": "Daily checklist widget with extra tasks by weekday",
+  "author": {
+    "email": "",
+    "name": "Nicolas Cisternas Torres",
+    "homepage": "https://github.com/widiwow"
+  },
+  "icon": "tray.full.fill",
+  "entry": "index.tsx"
+}
